@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import delete, func
 
 from app import __version__
 from app.api.router import api_router
@@ -23,6 +24,7 @@ from app.api.routes.voice import ws_router as voice_router
 from app.core.config import Settings, get_settings
 from app.core.exceptions import SaathiError
 from app.core.logging import configure_logging
+from app.db.models import CallTranscript
 from app.services import db
 from app.services.clinic_llm import ClinicLLMService
 from app.services.llm import LLMService
@@ -56,6 +58,29 @@ async def _warm_service(name: str, service: STTService | TTSService) -> None:
         raise
     except Exception:
         logger.exception("Unexpected error while warming %s", name)
+
+
+PURGE_INTERVAL_S = 6 * 60 * 60
+
+
+async def _purge_expired_transcripts() -> None:
+    """Honour the 30-day retention promise shown in the patient UI."""
+    while True:
+        try:
+            async with db.session_scope() as session:
+                result = await session.execute(
+                    delete(CallTranscript).where(
+                        CallTranscript.expires_at.is_not(None),
+                        CallTranscript.expires_at < func.now(),
+                    )
+                )
+                if result.rowcount:
+                    logger.info("Purged %s expired call transcript(s)", result.rowcount)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Transcript retention purge failed; will retry")
+        await asyncio.sleep(PURGE_INTERVAL_S)
 
 
 @asynccontextmanager
@@ -92,13 +117,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             asyncio.create_task(_warm_service("tts", app.state.tts), name="warm-tts"),
         ]
 
+    purge_task = asyncio.create_task(_purge_expired_transcripts(), name="transcript-purge")
+
     try:
         yield
     finally:
+        purge_task.cancel()
         for task in warm_tasks:
             task.cancel()
         if warm_tasks:
             await asyncio.gather(*warm_tasks, return_exceptions=True)
+        await asyncio.gather(purge_task, return_exceptions=True)
         await db.dispose_db()
         logger.info("Shutdown complete")
 
