@@ -400,10 +400,10 @@ async def voice_socket(ws: WebSocket) -> None:
             return
 
         logger.info(
-            "STT finished turn=%s in %.0fms text=%r",
+            "STT finished turn=%s in %.0fms chars=%s",
             turn,
             (time.perf_counter() - started) * 1000,
-            (transcript.text or "")[:160],
+            len((transcript.text or "").strip()),
         )
         cleaned = (transcript.text or "").strip()
         if not cleaned:
