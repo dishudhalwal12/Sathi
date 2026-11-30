@@ -1,9 +1,10 @@
 # Person 2 — Frontend Build Plan (Unified Clinic Web App)
 
 > **You are Person 2.** You own `apps/web/` only: the Next.js 15 App Router UI for the three
-> clinic interfaces. Person 1 owns `apps/backend/`, the database, the voice pipeline and Docker.
+> clinic interfaces. Person 1 owns `apps/backend/`, the database, the voice pipeline and Docker —
+> and their mirror-image plan is [`person-1-build-plan.md`](./person-1-build-plan.md).
 >
-> Branch: `feat/person2-clinic-ui` (cut from `feat/pwa-foundation` @ `4ccdc26`)
+> Plans live on `docs/build-plans`. Cut your working branch from `feat/pwa-foundation` @ `4ccdc26`.
 > Source of truth: [`SAATHI_PRD_TRD.txt`](../SAATHI_PRD_TRD.txt) — §1 (structure), §2 (design system),
 > §5 (all three routes), §7 (build order)
 
@@ -126,12 +127,12 @@ npm run build                        # catches App Router / RSC mistakes
 ## 4. Branch & PR workflow
 
 ```powershell
-git switch feat/person2-clinic-ui
+git switch -c feat/web-clinic-ui origin/feat/pwa-foundation
 git pull --rebase origin feat/pwa-foundation   # keep up with Person 1
 # ...work...
 git add -A
 git commit -m "feat(web): patient voice route with orb and auth modal"
-git push -u origin feat/person2-clinic-ui      # first push asks for GitHub login
+git push -u origin feat/web-clinic-ui          # first push asks for GitHub login
 ```
 
 - Conventional Commits, scopes: `web`, `ui`, `a11y`, `api`, `pwa`.
@@ -386,6 +387,10 @@ Estimates assume one focused developer. `⛔` = blocked by Person 1; everything 
 
 ## 10. Ask Person 1 these, today (5 minutes, unblocks the whole week)
 
+> Person 1 has already written their proposed answers in
+> [`person-1-build-plan.md`](./person-1-build-plan.md) §10. Read them, then confirm or argue —
+> anything still unanswered at the end of hour 1 is a blocking risk.
+
 1. **Q1 (blocking):** `feat/pwa-foundation` is a voice *companion* app; the PRD is a clinic
    *receptionist*. Do we (a) migrate `apps/web` in place to the 3 clinic routes [my
    recommendation — one app, one deploy], or (b) start a parallel `apps/clinic-web`?
@@ -417,12 +422,12 @@ Estimates assume one focused developer. `⛔` = blocked by Person 1; everything 
 - `dishudhalwal12/Sathi` is your team's repo, not a third-party project. Forking creates a
   second copy with its own PR queue and a permanent "keep in sync" chore — for a two-person
   hackathon that is pure overhead.
-- **Instead:** ask the owner to add you as a **collaborator** (repo → Settings → Collaborators
-  → Add people, role *Write*). Then push branches straight here: `feat/person2-*` → PR into
+- **You already have Write access**: a branch from this machine was pushed to that repo
+  successfully, so no invite is pending. Just push branches: `feat/web-*` → PR into
   `feat/pwa-foundation` (or `main` once it is real).
-- **Fork only if:** you cannot get write access, or you want a private sandbox that cannot
-  break the demo repo. If you do fork, still open PRs **from the fork into the upstream**, and
-  add `upstream` as a remote: `git remote add upstream https://github.com/dishudhalwal12/Sathi.git`.
+- **Fork only if:** you ever lose write access, or you want a private sandbox that cannot break
+  the demo repo. If you do fork, still open PRs from the fork into the upstream, and add
+  `upstream` as a remote: `git remote add upstream https://github.com/dishudhalwal12/Sathi.git`.
 - Since `main` currently holds only a README, there is nothing to protect there yet; the live
   collaboration branch is `feat/pwa-foundation`.
 
