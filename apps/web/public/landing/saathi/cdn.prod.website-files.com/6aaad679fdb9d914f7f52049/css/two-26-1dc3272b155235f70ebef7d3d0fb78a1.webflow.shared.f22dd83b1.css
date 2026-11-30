@@ -2108,15 +2108,15 @@ textarea.w-input, textarea.w-select {
 }
 
 :root {
-  --brand-secondary: #f8eee8;
-  --brand-black: #000;
-  --brand-white: #fdf8f5;
+  --brand-secondary: #f7f6f3;
+  --brand-black: #18181b;
+  --brand-white: #ffffff;
   --font-secondary: Neuemontreal, Arial, sans-serif;
-  --brand-primary: #ff5400;
+  --brand-primary: #18181b;
   --font-primary: Mdnichrometest, Arial, sans-serif;
-  --brand-accent: #f9e2e1;
+  --brand-accent: #f4f3ef;
   --font-primary-dark: "Mdnichrometest Dark", Arial, sans-serif;
-  --brand-purple: #000;
+  --brand-purple: #18181b;
 }
 
 .page {
