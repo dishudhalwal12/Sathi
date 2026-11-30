@@ -9,7 +9,7 @@ Two workstreams, two owners, one contract.
 | [`person-2-web-phases.md`](./person-2-web-phases.md) | **Person 2** | What was actually built, phase by phase, with completion state. |
 | [`prd-status.md`](./prd-status.md) | **Both** | Honest PRD audit: done / left / on-track, verified against the repo. |
 | [`voice-ws-contract.md`](./voice-ws-contract.md) | **Both** | Exact `/ws/voice` frames, audio formats, reconnect and interrupt semantics. |
-| [`phase-4-bucket-list.md`](./phase-4-bucket-list.md) | **Both** | Inputs required before Phase 4: Supabase, OpenRouter, models, hosting, contract decisions. |
+| [`phase-4-bucket-list.md`](./phase-4-bucket-list.md) | **Both** | Inputs required before Phase 4: Supabase, OpenCode Go, models, hosting, contract decisions. |
 
 Spec: [`../SAATHI_PRD_TRD.txt`](../SAATHI_PRD_TRD.txt) (§1–§7).
 
@@ -18,6 +18,9 @@ Spec: [`../SAATHI_PRD_TRD.txt`](../SAATHI_PRD_TRD.txt) (§1–§7).
 - `main` now carries the merged frontend work: Phase 1 (foundation + patient shell),
   Phase 2 (live voice transport + mic), Phase 3 (doctor workspace) and the early walk-in
   check-in page so the QR poster works.
+- Supabase is initialized and seeded (6 doctors, 9 bookings, 2 transcripts). OpenCode Go is
+  verified with `deepseek-v4.1-flash` (streaming + tool calls). Vishi's backend branch is
+  pushed but still partial (patients/check-in/schema only).
 - The frontend runs fully in **mock mode** with no backend. Live mode is typed, tested against a
   fake socket, and waits on the clinic backend.
 - Vishi's `docs/build-plans` branch (Person 1 plan + `scripts/dev.ps1`) was merged into `main`.
@@ -93,3 +96,6 @@ See [`phase-4-bucket-list.md`](./phase-4-bucket-list.md). The immediate ones:
 3. Voice ticket endpoint vs direct `/ws/voice?patient_id=&city=` for the demo.
 4. Doctor authentication before a public link, or demo login gated by `ENABLE_DEMO_LOGIN`.
 5. Who hosts the long-running backend + domain/TLS for the phone/mic demo.
+6. LLM provider: **OpenCode Go for the demo** (already paid), OpenRouter/direct provider for
+   production. OpenCode Go requires a custom User-Agent + `x-opencode-session` and is not
+   intended for customer-facing app traffic.

@@ -4,11 +4,16 @@
 This file is the hand-off checklist: what the product needs, what only you can provide,
 and what must be decided before the real integration begins.
 
-**Current state:** Phases 1–3 are implemented in `apps/web` and are demoable in mock mode.
-The clinic backend has **not** been pushed to the remote yet. Vishi's remote branch
-`docs/build-plans` contained only the Person 1 plan and `scripts/dev.ps1`; it was merged into
-`main` as a docs merge. The actual backend work must arrive on a branch (for example
-`feat/backend-clinic-api`) before live integration can be verified.
+**Current state (2026-11-30):**
+- Phases 1–3 are implemented in `apps/web` and demoable in mock mode.
+- Supabase is created, `init.sql` + `seed_demo.sql` are applied: 4 tables, 6 doctors,
+  9 demo bookings and 2 transcripts verified.
+- OpenCode Go is connected and verified: streaming + tool calling work on
+  `deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1017).
+- Vishi's `feat/backend-clinic-api` branch is pushed, but it currently contains only the
+  schema, patients, walk-in check-in and health. Doctors/dashboard/queue, appointments,
+  the voice agent and `/ws/voice` are still missing.
+- Docker is installed and running on the Mac (29.9.3, 12 CPUs, 8 GB allocated).
 
 ---
 
@@ -24,10 +29,11 @@ The clinic backend has **not** been pushed to the remote yet. Vishi's remote bra
 
 ## 1. GitHub / backend hand-off (P0)
 
-- [ ] Vishi pushes his backend work to a named remote branch (not only `docs/build-plans`).
-      Suggested: `feat/backend-clinic-api`.
+- [x] Vishi pushes his backend work to a named remote branch (not only `docs/build-plans`).
+      Branch: `feat/backend-clinic-api` (partial).
 - [ ] That branch includes `database/init.sql`, the ORM models, clinic routers and
-      `WS /ws/voice` (or an explicit "these are still missing" list).
+      `WS /ws/voice` (or an explicit "these are still missing" list). Currently missing:
+      doctors/dashboard/queue-next, appointments, voice agent, `/ws/voice`, Docker compose.
 - [ ] Vishi pulls `main` after this merge and runs the web app locally.
 - [ ] We agree on the contract reconciliation in §2 below, in writing.
 - [ ] CI is green on `main` and on the backend PR.
@@ -63,6 +69,10 @@ and a docs edit — not a surprise commit in the other person's folder.
 ---
 
 ## 3. Supabase (P0 for production data)
+
+**Status: done (2026-11-30).** Project created in Mumbai, `init.sql` + `seed_demo.sql` applied,
+and verified: 4 tables, 6 doctors, 9 bookings, 2 call transcripts. `DATABASE_URL` is stored in
+the local `.env` (direct port 5432). Do not print or commit it.
 
 Current PRD path: **Supabase Postgres** for production, local Postgres in Docker for judges.
 The app uses a custom 3-field patient login and a demo doctor login — it does **not** currently
@@ -109,31 +119,30 @@ use Supabase Auth, Storage or Realtime.
 
 ---
 
-## 4. OpenRouter / real LLM (P0 for a real agent)
+## 4. OpenCode Go / real LLM (P0 for a real agent)
 
-The zero-key deterministic agent exists as a fallback, but Phase 4 must exercise the real LLM.
+**Status: done (2026-11-30).** The OpenCode Go key works. Verified:
+- Base URL: `https://opencode.ai/inference/go/openai/v1`
+- Model: `deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1017; the only accepted ID — do not prefix
+  it with `deepseek/`)
+- Tool calling: confirmed (`check_slots` tool call returned)
+- Streaming: confirmed, first content ~2.2–2.7 s with `reasoning_effort: low`
+- Required headers: `User-Agent: saathi-backend/1.0` (a generic Python/HTTP user-agent is
+  blocked with HTTP 403) and `x-opencode-session: ses_…` per conversation.
 
-1. Create an account at <https://openrouter.ai>.
-2. Add credit (USD 5–10 is enough for development; model pricing is per token).
-3. Create an API key (`sk-or-v1-…`) and set a spending limit.
-4. Choose a model with reliable **tool calling**:
-   - `google/gemini-2.5-flash` (default in the PRD), or
-   - `deepseek/deepseek-chat-v3-0324`.
-5. Test the key locally:
-   ```bash
-   curl https://openrouter.ai/api/v1/chat/completions \
-     -H "Authorization: Bearer $OPENROUTER_API_KEY" \
-     -H "Content-Type: application/json" \
-     -d '{"model":"google/gemini-2.5-flash","messages":[{"role":"user","content":"Namaste"}]}'
-   ```
-6. Provide **only** the key through the backend environment (`.env` locally, secret manager in
-   deployment). Never in `NEXT_PUBLIC_*`, never in git, never in the browser bundle.
+**Production caveat:** OpenCode Go is sold for coding agents, and its docs say traffic is
+monitored for abuse. Use it for development and the demo; for a real production clinic, switch
+the same OpenAI-compatible client to OpenRouter or a direct provider. Make the provider an
+env switch, not a rewrite.
 
-Values:
-- [ ] `OPENROUTER_API_KEY`
-- [ ] `OPENROUTER_MODEL` (exact model id)
-- [ ] Optional `OPENROUTER_SITE_URL` / `OPENROUTER_APP_NAME` for attribution headers
-- [ ] Spending limit screenshot/confirmation (no key needed in chat)
+Values (already in `.env`, do not print):
+- [x] `OPENCODE_API_KEY`
+- [x] `OPENCODE_BASE_URL`
+- [x] `OPENCODE_MODEL=deepseek-v4.1-flash`
+- [ ] Backend sends the User-Agent + session headers (Phase 4 code)
+- [ ] Optional fallback: `OPENROUTER_API_KEY` + `OPENROUTER_MODEL=google/gemini-2.5-flash`
+
+Do **not** put any key in `NEXT_PUBLIC_*`, git, or the browser bundle.
 
 ---
 
@@ -229,6 +238,10 @@ Create these in `.env`/your host's secret manager and tell me **only** that they
 ```env
 # Backend — production
 DATABASE_URL=postgresql+asyncpg://...
+OPENCODE_API_KEY=
+OPENCODE_BASE_URL=https://opencode.ai/inference/go/openai/v1
+OPENCODE_MODEL=deepseek-v4.1-flash
+# Optional fallback only
 OPENROUTER_API_KEY=
 OPENROUTER_MODEL=google/gemini-2.5-flash
 SESSION_SECRET=
@@ -265,8 +278,9 @@ Phase 4 is only complete when all of these are verified, not assumed:
 2. A real Hindi/English/Hinglish voice call creates a booking in Postgres with a unique token
    or slot; the doctor dashboard and QR check-in read the same data.
 3. Real STT transcribes live audio and real TTS plays chunked audio; barge-in and mute work.
-4. OpenRouter tool calls create/report doctors and bookings, with the deterministic fallback
-   disabled for the "real" test.
+4. OpenCode Go tool calls create/report doctors and bookings on `deepseek-v4.1-flash`, with
+   the deterministic fallback disabled for the "real" test. (OpenRouter is the production
+   fallback provider.)
 5. Emergency utterance shows the 108/112 notice and is saved as `emergency_triggered`.
 6. Queue-next is atomic and moves exactly once under concurrent clicks.
 7. `docker compose up --build` with no keys reaches all three routes with seeded doctors.
@@ -287,7 +301,8 @@ Supabase project ready (Y/N) | region:
 Supabase init.sql run + 6 doctors visible (Y/N):
 DATABASE_URL stored where:
 Supabase Auth/Storage needed? (Y/N, current plan = Postgres only):
-OpenRouter key stored where | model id | limit:
+OpenCode Go key stored where | model id | plan:
+OpenRouter fallback key (optional) stored where:
 TTS engine: kokoro / veena | voices:
 Whisper model / device:
 Host: web URL | api URL | ws URL | domain:

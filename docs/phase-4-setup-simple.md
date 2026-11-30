@@ -1,94 +1,100 @@
-# Phase 4 — simple setup for you
+# Phase 4 — setup status in simple words
 
-**Good news:** this Mac is enough for the first full test. I checked:
-32 GB RAM, 12 CPU cores, 211 GB free disk, Docker installed and running.
-We will test here first, then move the backend to the spare laptop for the public link.
+## What is already done
 
-I need **two accounts/keys** from you. Everything else I can do.
+You did the two things I needed:
 
----
+- **Supabase database** — created and working. I applied the clinic tables and demo data.
+  It currently has 4 tables, 6 doctors, 9 demo bookings and 2 call transcripts.
+- **OpenCode Go key** — working. I tested the real model, streaming and tool calling.
 
-## 1. Supabase (database only)
-
-We only need Supabase's **Postgres database**. Do **not** set up Supabase Auth,
-Storage, Realtime, or extra services.
-
-1. Open <https://supabase.com> and sign in (GitHub or email).
-2. Click **New project**.
-3. Name: `saathi`. Database password: make a strong password and save it in your
-   password manager or Notes. Region: **Mumbai (ap-south-1)** if available.
-4. Create the project and wait ~2 minutes.
-5. Click **Connect** (top of the project) → **Connection string** → **URI**.
-6. Copy the whole line that starts with `postgresql://`.
-   If it shows `[YOUR-PASSWORD]`, replace that with the password you saved.
-7. Paste it into the private file (step 3 below), after `DATABASE_URL=`.
-
-Do **not** run any SQL by hand. I will run `database/init.sql` and
-`database/seed_demo.sql` for you.
-
-Free Supabase projects pause after inactivity. Before the demo, open the project
-dashboard once so it is awake.
+This Mac is also ready: 32 GB RAM, 12 CPU cores, 211 GB free disk, Docker installed and
+running. We will test everything here first. The spare laptop comes later, only for the
+public link.
 
 ---
 
-## 2. OpenRouter (real LLM)
+## The LLM decision: OpenCode Go is fine for the demo
 
-1. Open <https://openrouter.ai> and sign in.
-2. Add **$5–10** credit (Credits page). A paid model is needed for reliable tool calling.
-3. Go to **Keys** → **Create key** → name it `saathi`.
-4. Copy the key that starts with `sk-or-v1-`.
-5. Paste it into the private file after `OPENROUTER_API_KEY=`.
+We can use **OpenCode Go** instead of OpenRouter because you already pay for it. I tested it:
 
-The model is already set to `google/gemini-2.5-flash`. No need to change it.
+- Endpoint: `https://opencode.ai/inference/go/openai/v1`
+- Model: `deepseek-v4.1-flash` (this is DeepSeek V4.1 Flash 1017)
+- Tool calling: works
+- Streaming: works
+- First text arrives in about 2.2–2.7 seconds with low reasoning effort
+
+Two things to know:
+
+1. The model name must be exactly `deepseek-v4.1-flash`. A name like
+   `deepseek/deepseek-v4.1-flash` is rejected.
+2. OpenCode Go is officially meant for coding agents, and they monitor traffic for abuse.
+   It is fine for our build and hackathon demo, but for a real clinic production launch we
+   should switch to OpenRouter or a direct model provider. I will make that a one-line
+   setting, not a rewrite.
+
+You do **not** need to create an OpenRouter account right now. It is only a fallback.
 
 ---
 
-## 3. The private file
+## Supabase — already configured
 
-I created this file for you:
+I ran the database files and verified:
+
+- 6 seeded doctors
+- 9 demo bookings
+- 2 demo call transcripts
+- Tables: patients, doctors, bookings, call_transcripts
+
+Nothing else for you to do here. Do not share the database password with anyone.
+
+One small thing: free Supabase projects pause after a week of inactivity. Before the demo,
+open the Supabase dashboard once so it is awake.
+
+---
+
+## The private file
+
+Your values are in:
 
 ```
 /Users/dishu/Downloads/saathi/.env
 ```
 
-It is hidden and ignored by git. Open it with TextEdit:
-
-1. Open **Finder** → **Downloads** → **saathi**.
-2. Press **Cmd + Shift + .** to show hidden files.
-3. Right-click `.env` → **Open With** → **TextEdit**.
-4. Fill only these two lines:
-
-```
-DATABASE_URL=paste-the-supabase-uri-here
-OPENROUTER_API_KEY=paste-the-openrouter-key-here
-```
-
-5. Save and close.
-
-Do **not** send these values in WhatsApp/chat. Just tell me "done".
+It is hidden and ignored by git. Do not send its contents in WhatsApp or chat.
 
 ---
 
-## 4. What I will do after that
+## The only real blocker now
 
-- Run the database schema and demo seed on Supabase.
-- Download the Whisper and Kokoro models (no account needed).
-- Start the backend and frontend on this Mac.
-- Test the real Hindi/Hinglish voice, booking, doctor queue, QR and check-in.
-- Only after it works here, set up the spare laptop + tunnel for a public link.
-- Handle the GitHub merge with Vishi.
+Vishi's backend branch `feat/backend-clinic-api` is pushed, but it is only partly done.
+It currently has:
 
-You do **not** need a domain, hosting, ngrok, or the spare laptop for this first test.
-
----
-
-## 5. One blocker from Vishi
-
-His backend branch `feat/backend-clinic-api` is a good start, but it currently has only:
-database schema, patients, walk-in check-in and health.
+- Database schema and demo seed
+- Patients
+- Walk-in check-in
+- Health endpoint
 
 Still missing:
-doctors dashboard, bookings/queue-next, appointments, the real voice agent,
-`/ws/voice`, and the Docker compose changes.
 
-He needs to finish and push those before the full real voice flow can be tested.
+- Doctors dashboard, queue and "call next"
+- Appointments
+- The voice agent tools
+- `/ws/voice`
+- Docker compose changes for the clinic stack
+
+He needs to finish and push those. Once that is on GitHub, I will merge it, run the real
+voice/booking flow against Supabase and OpenCode Go, and test everything on this Mac before
+we touch the spare laptop.
+
+---
+
+## What I will do next
+
+1. Wait for Vishi's remaining backend code.
+2. Merge it into `main` through a branch, with tests.
+3. Wire OpenCode Go into the backend (User-Agent + session headers + low reasoning effort).
+4. Download Whisper and Kokoro models.
+5. Start the full stack here.
+6. Test real Hindi/Hinglish voice, booking, doctor queue, QR and check-in.
+7. Only then set up the spare laptop + ngrok/Cloudflare for a public link.
