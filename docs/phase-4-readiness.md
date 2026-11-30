@@ -27,7 +27,6 @@
 
 ## Supabase details
 
-- Project region: Mumbai (ap-south-1)
 - `DATABASE_URL` is in the local `.env` (direct port 5432). Backend normalizes
   `postgresql://` to `postgresql+asyncpg://`.
 - Schema + seed applied. Do not re-run `init.sql` unless the project is reset.
