@@ -33,7 +33,7 @@ const SILENCE_MS = 650;
 const MAX_UTTERANCE_MS = 28_000;
 const PRE_ROLL_FRAMES = 4;
 const NORMAL_MIN_RMS = 0.016;
-const BARGE_MIN_RMS = 0.04;
+const BARGE_MIN_RMS = 0.055;
 
 function friendlyMicError(error: unknown): string {
   if (error instanceof DOMException) {
@@ -108,6 +108,7 @@ export function useContinuousMic(callbacks: ContinuousMicCallbacks): UseContinuo
   const noiseFloorRef = useRef(0.004);
   const preRollRef = useRef<Int16Array[]>([]);
   const lastLevelPaintRef = useRef(0);
+  const bargeNotBeforeRef = useRef(0);
 
   useEffect(() => {
     const supported =
@@ -249,9 +250,16 @@ export function useContinuousMic(callbacks: ContinuousMicCallbacks): UseContinuo
               : Math.max(NORMAL_MIN_RMS, noiseFloorRef.current * 3.5);
           thresholdRef.current = threshold;
 
+          // Give the echo canceller ~450 ms to settle before letting speaker
+          // output count as a barge-in.
+          if (mode === "barge" && now < bargeNotBeforeRef.current) {
+            candidateFramesRef.current = 0;
+            return;
+          }
+
           if (frameRms > threshold) {
             candidateFramesRef.current += 1;
-            const needed = mode === "barge" ? 3 : 2;
+            const needed = mode === "barge" ? 4 : 2;
             if (candidateFramesRef.current >= needed) {
               inUtteranceRef.current = true;
               startedAtRef.current = now;
@@ -318,6 +326,7 @@ export function useContinuousMic(callbacks: ContinuousMicCallbacks): UseContinuo
       if (modeRef.current === mode) return;
       modeRef.current = mode;
       candidateFramesRef.current = 0;
+      if (mode === "barge") bargeNotBeforeRef.current = performance.now() + 450;
       if (!inUtteranceRef.current) preRollRef.current = [];
       if (mode === "pause" && inUtteranceRef.current) {
         endUtterance("manual");

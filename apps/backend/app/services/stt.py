@@ -219,8 +219,14 @@ class STTService:
             segments_iter, info = model.transcribe(
                 buffer,
                 beam_size=1 if low_latency else self._settings.stt_beam_size,
-                vad_filter=not low_latency,
-                vad_parameters={"min_silence_duration_ms": 500},
+                # Even in the low-latency path, trim the client's trailing
+                # silence: without it greedy decoding occasionally suppresses a
+                # short utterance as "no speech" and returns an empty string.
+                vad_filter=True,
+                vad_parameters={
+                    "min_silence_duration_ms": 300 if low_latency else 500,
+                    "speech_pad_ms": 100,
+                },
                 condition_on_previous_text=False,
                 without_timestamps=low_latency,
                 # Greedy decoding can loop on a noisy 2-3 s clip and burn tens
