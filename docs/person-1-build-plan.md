@@ -426,7 +426,7 @@ docker compose down -v --rmi all
 docker compose up --build          # expect http://localhost:3000
 
 # Supabase
-$env:DATABASE_URL = "postgresql+asyncpg://postgres.<ref>:<pwd>@aws-0-ap-south-1.pooler.supabase.com:6543/postgres"
+$env:DATABASE_URL = "postgresql+asyncpg://postgres.<ref>:<pwd>@aws-1-ap-northeast-1.pooler.supabase.com:6543/postgres"
 
 # tunnel
 ngrok http 8000

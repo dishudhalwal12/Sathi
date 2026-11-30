@@ -48,6 +48,20 @@ I ran the database files and verified:
 
 Nothing else for you to do here. Do not share the database password with anyone.
 
+**Project facts (if you need to connect from another machine):**
+
+| | |
+| --- | --- |
+| Project ref | `ciwckyyhsdqunzeyldow` |
+| Region | **Tokyo — `ap-northeast-1`** (not Mumbai; older docs said Mumbai and were wrong) |
+| Host to use | `aws-1-ap-northeast-1.pooler.supabase.com` |
+| Port | `5432` (session) or `6543` (transaction) |
+| User | `postgres.ciwckyyhsdqunzeyldow` |
+
+Do **not** use `db.ciwckyyhsdqunzeyldow.supabase.co` — that host is IPv6-only, which is
+the usual reason a connection fails on someone else's laptop or office Wi-Fi. The pooler
+host above is IPv4 and works everywhere. Get the password from Dishu privately.
+
 One small thing: free Supabase projects pause after a week of inactivity. Before the demo,
 open the Supabase dashboard once so it is awake.
 

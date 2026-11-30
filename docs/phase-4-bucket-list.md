@@ -82,7 +82,8 @@ use Supabase Auth, Storage or Realtime.
 
 1. Sign in at <https://supabase.com> → **New project**.
 2. Name: `saathi-prod` (or similar).
-3. Region: **Mumbai (`ap-south-1`)** for Indian latency; pick the closest if unavailable.
+3. Region: pick the closest to the demo audience — the live project is in **Tokyo
+   (`ap-northeast-1`)**.
 4. Save the database password in a password manager. Do **not** paste it into chat.
 5. Wait for the project to finish provisioning.
 6. Open **SQL Editor** and run `database/init.sql` once it exists. Verify:
@@ -92,7 +93,9 @@ use Supabase Auth, Storage or Realtime.
    Expect the six seeded doctors.
 7. Confirm `pgcrypto` is enabled (the init script creates it).
 8. Project Settings → Database → **Connection string**:
-   - **Pooler / Transaction mode**, port `6543`, host `aws-0-ap-south-1.pooler.supabase.com`.
+   - **Pooler / Transaction mode**, port `6543`, host `aws-1-ap-northeast-1.pooler.supabase.com`
+     for the live project. Do **not** use `db.<ref>.supabase.co` — it is IPv6-only on newer
+     projects and fails on IPv4-only networks.
    - Use the `postgresql+asyncpg://...` form for FastAPI.
    - Because the transaction pooler does not support prepared statements, set
      `statement_cache_size=0` in the asyncpg connect args **or** use the direct/session port

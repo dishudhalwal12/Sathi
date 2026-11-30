@@ -13,7 +13,8 @@ SQLite development — if you change one, change the other in the same PR.
 
 ## Supabase (production / judges' hosted demo)
 
-1. <https://supabase.com> → **New project** → region **Mumbai (ap-south-1)**.
+1. <https://supabase.com> → **New project** → region closest to the demo audience.
+   The live project (`ciwckyyhsdqunzeyldow`) is in **Tokyo (`ap-northeast-1`)**.
 2. Save the database password in a password manager (never in chat or git).
 3. **SQL Editor** → paste all of `init.sql` → **Run**.
 4. Verify:
@@ -30,11 +31,17 @@ SQLite development — if you change one, change the other in the same PR.
    ```
 6. Project Settings → **Database** → *Connection string* → copy the host, then build:
    ```env
-   DATABASE_URL=postgresql+asyncpg://postgres.<project-ref>:<password>@aws-0-ap-south-1.pooler.supabase.com:6543/postgres
+   DATABASE_URL=postgresql+asyncpg://postgres.<project-ref>:<password>@aws-1-ap-northeast-1.pooler.supabase.com:6543/postgres
    ```
    Port `6543` is the **transaction pooler** — it cannot use prepared statements, so the
    backend sets `statement_cache_size=0` automatically when it detects a pooler host
    (or when the port is 6543). Port `5432` (session mode) also works and is slightly faster.
+
+   Use the **pooler** host, not `db.<project-ref>.supabase.co`: newer Supabase projects
+   publish only an IPv6 address for the direct host, so anyone on an IPv4-only network
+   (many ISPs, some Windows/mobile hotspots) gets `connection refused` / DNS failures.
+   The pooler host is IPv4 and works everywhere. Copy the exact pooler host from the
+   dashboard — the prefix is `aws-0-` for older projects and `aws-1-` for newer ones.
 
 Re-running `init.sql` later does **not** alter existing tables (`CREATE TABLE IF NOT EXISTS`
 is a no-op). For a schema change during the hackathon, either add `ALTER TABLE …` at the
