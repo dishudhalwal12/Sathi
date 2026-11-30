@@ -79,6 +79,14 @@ PY
 }
 
 if [ "$VERIFY_ONLY" -eq 0 ]; then
+  # A killed download leaves hub/.locks behind and filelock then waits on it
+  # forever without printing anything. This script is the only writer of the
+  # cache, so anything still there was abandoned by an earlier run.
+  if [ -d "$HF_HOME/hub/.locks" ]; then
+    warn "clearing stale Hugging Face locks in $HF_HOME/hub/.locks"
+    rm -rf "$HF_HOME/hub/.locks"
+  fi
+
   # ── Kokoro ONNX (required) ────────────────────────────────────────────────
   fetch "$KOKORO_BASE/kokoro-v1.0.int8.onnx" "$KOKORO_MODEL_DIR/kokoro-v1.0.int8.onnx"
   fetch "$KOKORO_BASE/voices-v1.0.bin" "$KOKORO_MODEL_DIR/voices-v1.0.bin"
