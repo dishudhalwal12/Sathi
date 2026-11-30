@@ -25,6 +25,7 @@ export interface UseContinuousMicResult {
   setMode: (mode: MicMode) => void;
   commit: () => void;
   cancel: () => void;
+  isCapturing: () => boolean;
 }
 
 const TARGET_SAMPLE_RATE = 16_000;
@@ -337,5 +338,6 @@ export function useContinuousMic(callbacks: ContinuousMicCallbacks): UseContinuo
     setMode,
     commit,
     cancel,
+    isCapturing: () => inUtteranceRef.current,
   };
 }
