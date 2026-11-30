@@ -93,6 +93,8 @@ class Settings(BaseSettings):
         "http://localhost:5173,http://127.0.0.1:5173"
     )
     warm_models: bool = True
+    #: Signs short-lived voice-socket tickets. Override in any shared deployment.
+    session_secret: str = "dev-insecure-session-secret-change-me"
 
     # --- Storage -----------------------------------------------------------
     #: Async SQLAlchemy URL. Defaults to a SQLite file inside the repo cache.

@@ -201,6 +201,125 @@ class CheckinTicket(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Doctor endpoints
+# ---------------------------------------------------------------------------
+
+
+class DemoLoginRequest(BaseModel):
+    """The UI sends ``booking_mode``; ``mode`` is accepted as a legacy alias."""
+
+    booking_mode: BookingMode | None = None
+    mode: BookingMode | None = None
+
+    def resolve_mode(self) -> BookingMode:
+        return self.booking_mode or self.mode or "TOKEN"
+
+
+class OnboardRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=150)
+    full_name: str = Field(min_length=2, max_length=120)
+    clinic_name: str = Field(min_length=2, max_length=160)
+    specialization: str = Field(min_length=2, max_length=100)
+    city: str = Field(min_length=2, max_length=80)
+    pincode: str = Field(min_length=4, max_length=12)
+    address: str = Field(min_length=5)
+    google_maps_url: str | None = None
+    consultation_fee: int = Field(default=500, ge=0, le=100_000)
+    booking_mode: BookingMode = "TOKEN"
+    working_days: list[str] = Field(
+        default_factory=lambda: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    )
+    open_time: str = "09:00"
+    close_time: str = "18:00"
+    avg_consult_minutes: int = Field(default=15, ge=5, le=120)
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, value: str) -> str:
+        value = value.strip().lower()
+        if "@" not in value or "." not in value.split("@")[-1]:
+            raise ValueError("Enter a valid email address")
+        return value
+
+    @field_validator("open_time", "close_time")
+    @classmethod
+    def _check_time(cls, value: str) -> str:
+        from app.core.time import parse_hhmm, to_hhmm
+
+        return to_hhmm(parse_hhmm(value)) or value
+
+
+class AvailabilityPatch(BaseModel):
+    is_accepting_bookings: bool | None = None
+    open_time: str | None = None
+    close_time: str | None = None
+    booking_mode: BookingMode | None = None
+    consultation_fee: int | None = Field(default=None, ge=0, le=100_000)
+    avg_consult_minutes: int | None = Field(default=None, ge=5, le=120)
+    working_days: list[str] | None = None
+
+    @field_validator("open_time", "close_time")
+    @classmethod
+    def _check_time(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        from app.core.time import parse_hhmm, to_hhmm
+
+        return to_hhmm(parse_hhmm(value))
+
+
+class DoctorKpis(BaseModel):
+    total_visits: int = 0
+    currently_serving_token: int = 0
+    estimated_wait_mins: int = 0
+    online_count: int = 0
+    walkin_count: int = 0
+    completed_count: int = 0
+    cancelled_count: int = 0
+
+
+class QueueEntry(BaseModel):
+    booking: BookingOut
+    patient: dict[str, Any]
+    transcript_excerpt: str | None = None
+    emergency_triggered: bool = False
+
+
+class DoctorDashboard(BaseModel):
+    doctor: DoctorOut
+    date: str
+    kpis: DoctorKpis
+    now_serving: QueueEntry | None = None
+    queue: list[QueueEntry] = Field(default_factory=list)
+    next_token_number: int | None = None
+
+
+class AppointmentSlot(BaseModel):
+    time: str
+    status: Literal["available", "booked"]
+    patient_name: str | None = None
+    in_progress: bool = False
+
+
+class AppointmentsResponse(BaseModel):
+    doctor: DoctorOut
+    date: str
+    slots: list[AppointmentSlot] = Field(default_factory=list)
+
+
+class PatientSearchHit(BaseModel):
+    patient: dict[str, Any]
+    last_visit: str | None = None
+    visit_count: int = 0
+    bookings: list[BookingOut] = Field(default_factory=list)
+    transcripts: list[TranscriptOut] = Field(default_factory=list)
+
+
+class PatientSearchResponse(BaseModel):
+    results: list[PatientSearchHit] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
 # ORM -> wire mappers (explicit, so a missing column fails loudly in tests)
 # ---------------------------------------------------------------------------
 

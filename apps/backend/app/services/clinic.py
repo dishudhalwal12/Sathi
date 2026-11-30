@@ -262,6 +262,8 @@ async def create_checkin(
     phone: str,
     symptoms_summary: str | None = None,
     is_postgres: bool,
+    source: str = "OFFLINE_QR",
+    checked_in: bool = True,
 ) -> tuple[Booking, Patient, int]:
     """Create an ``OFFLINE_QR`` booking and return ``(booking, patient, wait)``.
 
@@ -296,13 +298,13 @@ async def create_checkin(
             doctor_id=doctor.id,
             booking_date=day,
             booking_type=doctor.booking_mode,
-            source="OFFLINE_QR",
+            source=source,
             token_number=token_number,
             slot_time=slot_time,
             symptoms_summary=(symptoms_summary or None),
             status="CONFIRMED",
             attendee_name=patient.full_name,
-            checked_in_at=now_ist(),
+            checked_in_at=now_ist() if checked_in else None,
         )
         session.add(booking)
         try:
@@ -339,21 +341,320 @@ def checkin_status_payload(doctor: Doctor, *, day: date | None = None) -> dict[s
     }
 
 
+# ---------------------------------------------------------------------------
+# Doctor workspace
+# ---------------------------------------------------------------------------
+
+
+async def demo_doctor(session: AsyncSession, mode: str) -> Doctor:
+    """A seeded clinic for one-click judge login."""
+    result = await session.execute(
+        select(Doctor).where(Doctor.booking_mode == mode).order_by(Doctor.full_name)
+    )
+    doctor = result.scalars().first()
+    if doctor is None:
+        raise NotFoundError(
+            "No demo clinic is seeded for that mode. Run database/init.sql on this database."
+        )
+    return doctor
+
+
+async def onboard_doctor(session: AsyncSession, payload: Any) -> Doctor:
+    """Create a clinic, or return the existing one for that email."""
+    existing = await session.scalar(select(Doctor).where(Doctor.email == payload.email))
+    if existing is not None:
+        return existing
+
+    from app.core.time import parse_hhmm
+
+    doctor = Doctor(
+        email=payload.email,
+        full_name=payload.full_name.strip(),
+        clinic_name=payload.clinic_name.strip(),
+        specialization=payload.specialization.strip(),
+        city=payload.city.strip(),
+        pincode=payload.pincode.strip(),
+        address=payload.address.strip(),
+        google_maps_url=payload.google_maps_url or None,
+        consultation_fee=payload.consultation_fee,
+        booking_mode=payload.booking_mode,
+        working_days=list(payload.working_days or []),
+        open_time=parse_hhmm(payload.open_time),
+        close_time=parse_hhmm(payload.close_time),
+        avg_consult_minutes=payload.avg_consult_minutes,
+    )
+    session.add(doctor)
+    await session.flush()
+    return doctor
+
+
+async def update_availability(session: AsyncSession, doctor: Doctor, patch: Any) -> Doctor:
+    """Apply a partial clinic-settings update (PATCH semantics)."""
+    from app.core.time import parse_hhmm
+
+    data = patch.model_dump(exclude_unset=True)
+    if data.get("open_time"):
+        doctor.open_time = parse_hhmm(data["open_time"])
+    if data.get("close_time"):
+        doctor.close_time = parse_hhmm(data["close_time"])
+    for field in ("booking_mode", "consultation_fee", "avg_consult_minutes", "working_days"):
+        value = data.get(field)
+        if value is not None:
+            setattr(doctor, field, value)
+    if data.get("is_accepting_bookings") is not None:
+        doctor.is_accepting_bookings = bool(data["is_accepting_bookings"])
+    await session.flush()
+    return doctor
+
+
+def _queue_order() -> tuple[Any, ...]:
+    """Queue order: tokens first for TOKEN clinics, slots first otherwise."""
+    return (
+        Booking.token_number.asc().nulls_last(),
+        Booking.slot_time.asc().nulls_last(),
+        Booking.created_at.asc(),
+    )
+
+
+async def day_bookings(
+    session: AsyncSession, *, doctor_id: str, day: date
+) -> list[tuple[Booking, Patient]]:
+    """Every booking for a doctor on a day, with its patient, in queue order."""
+    result = await session.execute(
+        select(Booking, Patient)
+        .join(Patient, Patient.id == Booking.patient_id)
+        .where(Booking.doctor_id == doctor_id, Booking.booking_date == day)
+        .order_by(*_queue_order())
+    )
+    return [(booking, patient) for booking, patient in result.all()]
+
+
+async def transcripts_for_bookings(
+    session: AsyncSession, booking_ids: list[str]
+) -> dict[str, CallTranscript]:
+    """Latest transcript per booking id (for the emergency badge + excerpt)."""
+    if not booking_ids:
+        return {}
+    result = await session.execute(
+        select(CallTranscript)
+        .where(CallTranscript.booking_id.in_(booking_ids))
+        .order_by(CallTranscript.created_at.asc())
+    )
+    transcripts: dict[str, CallTranscript] = {}
+    for transcript in result.scalars().all():
+        if transcript.booking_id:
+            transcripts[transcript.booking_id] = transcript
+    return transcripts
+
+
+def dashboard_payload(
+    doctor: Doctor,
+    rows: list[tuple[Booking, Patient]],
+    transcripts: dict[str, CallTranscript],
+    *,
+    day: date,
+) -> dict[str, Any]:
+    """Assemble ``DoctorDashboard`` from rows already fetched."""
+    active = [booking for booking, _ in rows if booking.status != "CANCELLED"]
+    queue = [
+        (booking, patient)
+        for booking, patient in rows
+        if booking.status in {"CONFIRMED", "IN_PROGRESS"}
+    ]
+    now_serving = next(
+        ((booking, patient) for booking, patient in rows if booking.status == "IN_PROGRESS"),
+        None,
+    )
+
+    next_token: int | None = None
+    if doctor.booking_mode == "TOKEN":
+        highest = max((booking.token_number or 0) for booking, _ in rows) if rows else 0
+        next_token = highest + 1
+        wait = estimate_wait(doctor, next_token)
+    else:
+        wait = min(len(queue) * max(doctor.avg_consult_minutes, 1), MAX_WAIT_MINUTES)
+
+    kpis = {
+        "total_visits": len(active),
+        "currently_serving_token": doctor.current_serving_token,
+        "estimated_wait_mins": wait,
+        "online_count": sum(1 for booking in active if booking.source != "OFFLINE_QR"),
+        "walkin_count": sum(1 for booking in active if booking.source == "OFFLINE_QR"),
+        "completed_count": sum(1 for booking in active if booking.status == "COMPLETED"),
+        "cancelled_count": sum(1 for booking, _ in rows if booking.status == "CANCELLED"),
+    }
+
+    def entry(booking: Booking, patient: Patient) -> dict[str, Any]:
+        transcript = transcripts.get(booking.id)
+        return {
+            "booking": booking,
+            "patient": {
+                "id": patient.id,
+                "full_name": patient.full_name,
+                "user_code": patient.user_code,
+                "phone": patient.phone,
+                "last_city": patient.last_city,
+            },
+            "transcript_excerpt": (transcript.summary if transcript else None),
+            "emergency_triggered": bool(transcript.emergency_triggered) if transcript else False,
+        }
+
+    return {
+        "doctor": doctor,
+        "date": day.isoformat(),
+        "kpis": kpis,
+        "now_serving": entry(*now_serving) if now_serving else None,
+        "queue": [entry(booking, patient) for booking, patient in queue],
+        "next_token_number": next_token,
+    }
+
+
+async def call_next_token(session: AsyncSession, doctor: Doctor, *, day: date | None = None) -> Doctor:
+    """Advance the queue exactly once, even under concurrent clicks.
+
+    Locks the doctor row (``SELECT … FOR UPDATE`` on Postgres, a no-op on SQLite
+    where the write lock already serialises), completes whoever is in the chair
+    and promotes the next waiting patient.
+    """
+    target_day = day or today_ist()
+
+    # Serialise queue mutations for this clinic.
+    locked = await session.execute(select(Doctor).where(Doctor.id == doctor.id).with_for_update())
+    locked.scalar_one_or_none()
+
+    in_chair = await session.scalar(
+        select(Booking)
+        .where(
+            Booking.doctor_id == doctor.id,
+            Booking.booking_date == target_day,
+            Booking.status == "IN_PROGRESS",
+        )
+        .order_by(*_queue_order())
+        .limit(1)
+    )
+    if in_chair is not None:
+        in_chair.status = "COMPLETED"
+
+    upcoming = await session.scalar(
+        select(Booking)
+        .where(
+            Booking.doctor_id == doctor.id,
+            Booking.booking_date == target_day,
+            Booking.status == "CONFIRMED",
+        )
+        .order_by(*_queue_order())
+        .limit(1)
+    )
+    if upcoming is not None:
+        upcoming.status = "IN_PROGRESS"
+        upcoming.called_at = now_ist()
+        if upcoming.token_number is not None:
+            doctor.current_serving_token = upcoming.token_number
+
+    await session.flush()
+    return doctor
+
+
+async def appointments_payload(
+    session: AsyncSession, doctor: Doctor, day: date
+) -> dict[str, Any]:
+    """The day's slot grid with who holds each slot."""
+    rows = await day_bookings(session, doctor_id=doctor.id, day=day)
+    taken: dict[time, tuple[Booking, Patient]] = {}
+    for booking, patient in rows:
+        if booking.slot_time is not None and booking.status != "CANCELLED":
+            taken[booking.slot_time] = (booking, patient)
+
+    slots = []
+    for slot in slot_times(doctor.open_time, doctor.close_time, doctor.avg_consult_minutes):
+        held = taken.get(slot)
+        slots.append(
+            {
+                "time": slot.strftime("%H:%M"),
+                "status": "booked" if held else "available",
+                "patient_name": held[1].full_name if held else None,
+                "in_progress": bool(held and held[0].status == "IN_PROGRESS"),
+            }
+        )
+    return {"doctor": doctor, "date": day.isoformat(), "slots": slots}
+
+
+async def search_patients(
+    session: AsyncSession, *, query: str, limit: int = 50
+) -> list[dict[str, Any]]:
+    """Search by name, phone or Saathi ID; enrich with history and transcripts.
+
+    Deliberately simple (a few queries per hit, capped at 50) — a hackathon
+    clinic has tens of patients per day, not thousands.
+    """
+    from sqlalchemy import or_
+
+    term = f"%{query.strip()}%"
+    if not query.strip():
+        return []
+    matched = await session.execute(
+        select(Patient)
+        .where(
+            or_(
+                Patient.full_name.ilike(term),
+                Patient.phone.ilike(term),
+                Patient.user_code.ilike(term),
+            )
+        )
+        .order_by(Patient.created_at.desc())
+        .limit(limit)
+    )
+    hits: list[dict[str, Any]] = []
+    for patient in matched.scalars().all():
+        bookings = await session.execute(
+            select(Booking)
+            .where(Booking.patient_id == patient.id)
+            .order_by(Booking.booking_date.desc(), Booking.created_at.desc())
+            .limit(5)
+        )
+        booking_rows = list(bookings.scalars().all())
+        transcripts = await session.execute(
+            select(CallTranscript)
+            .where(CallTranscript.patient_id == patient.id)
+            .order_by(CallTranscript.created_at.desc())
+            .limit(5)
+        )
+        hits.append(
+            {
+                "patient": patient,
+                "last_visit": booking_rows[0].booking_date.isoformat() if booking_rows else None,
+                "visit_count": len(booking_rows),
+                "bookings": booking_rows,
+                "transcripts": list(transcripts.scalars().all()),
+            }
+        )
+    return hits
+
+
 __all__ = [
     "DEFAULT_HISTORY_LIMIT",
     "MAX_ALLOCATION_ATTEMPTS",
     "MAX_WAIT_MINUTES",
     "accepting_from",
     "allocate_token",
+    "appointments_payload",
     "authenticate_patient",
     "booked_slots",
+    "call_next_token",
     "checkin_status_payload",
     "create_checkin",
+    "dashboard_payload",
+    "day_bookings",
+    "demo_doctor",
     "estimate_wait",
     "get_doctor",
     "get_patient",
     "next_free_slot",
+    "onboard_doctor",
     "patient_bookings",
     "patient_transcripts",
+    "search_patients",
+    "transcripts_for_bookings",
+    "update_availability",
     "upsert_patient",
 ]

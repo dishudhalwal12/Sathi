@@ -73,3 +73,10 @@ class ClinicClosedError(SaathiError):
 
     status_code = 409
     code = "clinic_not_accepting"
+
+
+class ForbiddenError(SaathiError):
+    """The feature is disabled on this deployment (e.g. demo login in prod)."""
+
+    status_code = 403
+    code = "forbidden"
