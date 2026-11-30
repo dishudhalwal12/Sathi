@@ -53,10 +53,64 @@ pnpm install
 pnpm dev
 ```
 
+## Self-contained by design
+
+**Nothing this project needs is stored elsewhere on your Mac.** Every tool,
+cache, credential and dependency lives inside this folder, so `Move to Bin`
+really means *gone* — no stray `~/.npm`, `~/Library/pnpm` or global installs.
+
+| Path | Contents | Typical size |
+| --- | --- | --- |
+| `node_modules/` | Installed packages | ~260 MB |
+| `.tools/` | Node.js, pnpm, GitHub CLI (repo-local, no sudo) | ~320 MB |
+| `.cache/` | pnpm store + metadata, npm cache, gh credentials | 10 MB – 550 MB* |
+| `dist/` | Build output | ~4 MB |
+
+\* The pnpm store grows while installing and can be pruned with
+`pnpm store prune`; it only ever lives in `.cache/pnpm/store`.
+
+How it stays contained:
+
+- `pnpm-workspace.yaml` points `storeDir` / `cacheDir` at `.cache/` (relative to
+  the repo, so it works for anyone who clones it).
+- `.npmrc` points npm's cache at `.cache/npm`.
+- `scripts/dev-env.sh` exports `PNPM_HOME`, `XDG_STATE_HOME`, `GH_CONFIG_DIR` and
+  friends into `.cache/`, and `.tools/bin/pnpm` + `.tools/bin/gh` are shims
+  that set the same paths — so even a bare `.tools/bin/pnpm install` stays inside.
+- GitHub auth (`scripts/login.sh`) writes to `.cache/gh` and configures a
+  **repo-local** git credential helper instead of `~/.gitconfig`.
+
+Audit it yourself, any time:
+
+```bash
+./scripts/footprint.sh          # lists anything found outside the folder
+./scripts/footprint.sh --fix    # removes the small leftovers, if any
+```
+
+The only thing that can sit outside is your GitHub token in the macOS
+**Keychain** (~0.3 KB, a credential, not storage). Remove it with:
+
+```bash
+security delete-generic-password -s 'gh:github.com'
+```
+
+### Reclaiming space
+
+```bash
+./scripts/clean.sh --build   # just dist/coverage
+./scripts/clean.sh --deps    # node_modules + caches
+./scripts/clean.sh --all     # everything generated (keeps git history)
+```
+
 ## Scripts
 
 | Script | What it does |
 | --- | --- |
+| `./scripts/setup.sh` | Install the repo-local toolchain + dependencies |
+| `./scripts/dev-env.sh` | `source` it to put node/pnpm/gh on PATH with in-repo caches |
+| `./scripts/login.sh` | GitHub login with credentials inside `.cache/gh` |
+| `./scripts/footprint.sh` | Audit for anything written outside this folder (`--fix`) |
+| `./scripts/clean.sh` | Wipe generated files; `--all`, `--deps`, `--build`, `--dry-run` |
 | `pnpm dev` | Start the dev server with HMR (exposed on the LAN) |
 | `pnpm build` | Type-check, build for production, generate the service worker |
 | `pnpm preview` | Serve the production build locally |
@@ -77,6 +131,9 @@ pnpm dev
 ├── scripts/
 │   ├── setup.sh            # One-shot local toolchain + deps
 │   ├── dev-env.sh          # PATH / cache bootstrap (source this)
+│   ├── login.sh            # GitHub auth contained in .cache/gh
+│   ├── footprint.sh        # Audits for writes outside this folder
+│   ├── clean.sh            # Reclaims space inside the folder
 │   └── generate-icons.mjs  # logo.svg → icons (sharp)
 ├── src/
 │   ├── app/                # App root + router

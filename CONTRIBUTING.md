@@ -11,6 +11,29 @@ source scripts/dev-env.sh
 pnpm dev
 ```
 
+### This repo is self-contained — keep it that way
+
+Every tool, cache and credential lives inside this folder by design
+(`pnpm-workspace.yaml`, `.npmrc`, `scripts/dev-env.sh`, and the `.tools/bin`
+shims all point at `.cache/`). When you add a tool or dependency:
+
+- Don't run `npm install -g` against a system Node; use `pnpm add -D` or the
+  repo-local prefix.
+- Point any new cache/config env var at `.cache/<tool>` and add it to
+  `scripts/dev-env.sh`.
+- Before pushing tooling changes, run `./scripts/footprint.sh` — it must report
+  **fully self-contained**.
+- Need disk back? `./scripts/clean.sh` (never touches tracked files).
+
+### GitHub login
+
+```bash
+./scripts/login.sh
+```
+
+Credentials are written to `.cache/gh` and git uses a **repo-local** credential
+helper, so `~/.gitconfig` and `~/.config/gh` stay untouched.
+
 ## Branching
 
 `main` is protected; never commit directly to it.
