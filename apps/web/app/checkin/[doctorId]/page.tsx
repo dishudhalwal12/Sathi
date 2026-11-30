@@ -151,7 +151,7 @@ export default function CheckinPage(): React.JSX.Element {
               {error ?? "This check-in link is invalid or the clinic has moved."}
             </p>
             <Link
-              href="/"
+              href="/patient"
               className="mt-5 inline-flex h-10 items-center gap-2 rounded-xl bg-ink px-4 text-sm font-medium text-paper"
             >
               Talk to Saathi
@@ -284,7 +284,7 @@ export default function CheckinPage(): React.JSX.Element {
 
               <div className="mt-5 flex flex-col gap-2">
                 <Link
-                  href="/"
+                  href="/patient"
                   className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-ink px-4 text-sm font-medium text-paper transition-colors hover:bg-ink/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-paper"
                 >
                   Talk to Saathi
@@ -384,7 +384,7 @@ export default function CheckinPage(): React.JSX.Element {
             Live queue updates every 10s
           </span>
           <Link
-            href="/"
+            href="/patient"
             className="inline-flex items-center gap-1 font-medium text-ink-secondary hover:text-ink"
           >
             <ArrowLeft className="size-3" strokeWidth={1.6} aria-hidden="true" />

@@ -257,6 +257,15 @@ export type VoiceStatus = "idle" | "listening" | "transcribing" | "thinking" | "
 
 /** Client → server. Binary frames are raw mic audio and carry no JSON. */
 export type ClientVoiceFrame =
+  | {
+      type: "audio_start";
+      format: "pcm16";
+      sample_rate: number;
+      channels?: number;
+      turn_id?: string;
+    }
+  | { type: "audio_commit"; turn_id?: string }
+  | { type: "audio_cancel"; turn_id?: string }
   | { type: "text_input"; text: string; turn_id?: string }
   | { type: "interrupt"; turn_id?: string }
   | { type: "end_call" };

@@ -85,6 +85,12 @@
   --color-alert: #991b1b;
   --color-alert-soft: #fef2f2;
 
+  /* Accent — warm ember. Reserved for the landing/promo surfaces so the
+     clinical screens stay calm; ember on canvas is 5.2:1 (AA body text). */
+  --color-ember: #b4441c;
+  --color-ember-ink: #7a2c10;
+  --color-ember-soft: #f8e7de;
+
   /* Elevation */
   --shadow-hairline: 0 1px 2px rgba(24, 24, 27, 0.03);
   --shadow-lift: 0 18px 40px -28px rgba(24, 24, 27, 0.28);
@@ -95,6 +101,16 @@
   --animate-ripple: ripple 3.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
   --animate-breathe: breathe 4.5s ease-in-out infinite;
   --animate-blink: blink 1.6s ease-in-out infinite;
+  --animate-marquee: marquee 32s linear infinite;
+
+  @keyframes marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(-50%);
+    }
+  }
 
   @keyframes rise {
     from {

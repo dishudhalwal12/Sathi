@@ -131,6 +131,33 @@ export class WebSocketVoiceTransport implements VoiceTransport {
     this.socket.send(audio);
   }
 
+  startUtterance(sampleRate: number): void {
+    this.sendFrame({
+      type: "audio_start",
+      format: "pcm16",
+      sample_rate: Math.round(sampleRate),
+      channels: 1,
+    });
+  }
+
+  sendAudioFrame(pcm: ArrayBuffer): void {
+    if (this.closed) return;
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      // The reconnect path starts a fresh turn; dropping a partial frame is
+      // safer than delivering half an utterance.
+      return;
+    }
+    this.socket.send(pcm);
+  }
+
+  commitUtterance(): void {
+    this.sendFrame({ type: "audio_commit" });
+  }
+
+  cancelUtterance(): void {
+    this.sendFrame({ type: "audio_cancel" });
+  }
+
   interrupt(): void {
     this.dropAudio = true;
     this.pendingAudio = [];
