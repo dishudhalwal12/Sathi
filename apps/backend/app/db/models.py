@@ -146,6 +146,16 @@ class Booking(Base):
         Index("ix_bookings_doctor_date", "doctor_id", "booking_date"),
         Index("ix_bookings_patient", "patient_id", "booking_date"),
         Index("ix_bookings_status", "doctor_id", "status"),
+        # One holder per slot: partial, so token rows (slot_time NULL) are exempt.
+        Index(
+            "uq_bookings_slot",
+            "doctor_id",
+            "booking_date",
+            "slot_time",
+            unique=True,
+            postgresql_where=text("booking_type = 'APPOINTMENT' AND status <> 'CANCELLED'"),
+            sqlite_where=text("booking_type = 'APPOINTMENT' AND status <> 'CANCELLED'"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_uuid)

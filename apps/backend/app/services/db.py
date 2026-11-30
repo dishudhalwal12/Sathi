@@ -34,6 +34,7 @@ logger = logging.getLogger(__name__)
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
 _ready = False
+_info: dict[str, Any] = {}
 
 #: Tables that must exist on Postgres; created by ``database/init.sql``.
 CLINIC_TABLES = ("patients", "doctors", "bookings", "call_transcripts")
@@ -109,6 +110,15 @@ def is_ready() -> bool:
     return _ready
 
 
+def info() -> dict[str, Any]:
+    """Startup snapshot: backend, readiness and clinic-schema presence.
+
+    Cheap enough to serve from ``/api/health`` on every probe: it is computed once
+    during startup, never per request.
+    """
+    return dict(_info)
+
+
 def _ensure_sqlite_directory(url: str) -> None:
     """Create the parent folder for file-backed SQLite databases."""
     parsed = make_url(url)
@@ -153,6 +163,8 @@ async def init_db(settings: Settings) -> None:
     if settings.is_sqlite:
         _attach_sqlite_pragmas(engine)
 
+    backend = "sqlite" if settings.is_sqlite else make_url(url).get_backend_name()
+    missing: list[str] = []
     try:
         if settings.is_sqlite:
             async with engine.begin() as connection:
@@ -172,6 +184,15 @@ async def init_db(settings: Settings) -> None:
     _engine = engine
     _session_factory = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
     _ready = True
+    _info.clear()
+    _info.update(
+        {
+            "backend": backend,
+            "ready": True,
+            "clinic_ready": not missing,
+            "missing_tables": missing,
+        }
+    )
     logger.info("Database ready (%s)", mask_url(url))
 
 
@@ -184,6 +205,7 @@ async def dispose_db() -> None:
     _engine = None
     _session_factory = None
     _ready = False
+    _info.clear()
 
 
 @asynccontextmanager

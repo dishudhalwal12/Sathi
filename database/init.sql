@@ -98,6 +98,12 @@ CREATE INDEX IF NOT EXISTS idx_bookings_doctor_date ON bookings (doctor_id, book
 CREATE INDEX IF NOT EXISTS idx_bookings_patient     ON bookings (patient_id, booking_date DESC);
 CREATE INDEX IF NOT EXISTS idx_bookings_status      ON bookings (doctor_id, status);
 
+-- An appointment slot can only be held once per doctor per day. Partial, so the
+-- SEQ of NULL slot_time rows on token bookings never collide.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_bookings_slot
+    ON bookings (doctor_id, booking_date, slot_time)
+ WHERE booking_type = 'APPOINTMENT' AND status <> 'CANCELLED';
+
 -- ---------------------------------------------------------------------------
 -- 4. call_transcripts  (what the doctor sees under "Patients & Calls")
 -- ---------------------------------------------------------------------------
