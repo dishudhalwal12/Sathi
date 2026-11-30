@@ -126,11 +126,12 @@ services:
       context: .
       dockerfile: docker/Dockerfile.web
       args:
-        # Baked into the browser bundle: always tracks the published ports, so a
-        # stale .env can never point the browser at the wrong API.
-        NEXT_PUBLIC_API_URL: http://localhost:${API_PORT:-8000}
+        # Baked into the browser bundle. `same-origin` is the production path
+        # behind the LAN/tunnel proxy (no CORS, microphone allowed on HTTPS);
+        # the localhost fallback keeps `docker compose up` working without one.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:${API_PORT:-8000}}
         NEXT_PUBLIC_USE_MOCKS: 'false'
-        NEXT_PUBLIC_APP_URL: http://localhost:${WEB_PORT:-3000}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:${WEB_PORT:-3000}}
     image: saathi-web:local
     ports:
       - '${WEB_PORT:-3000}:3000'
