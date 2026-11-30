@@ -70,7 +70,7 @@ and a docs edit — not a surprise commit in the other person's folder.
 
 ## 3. Supabase (P0 for production data)
 
-**Status: done (2026-11-30).** Project created in Mumbai, `init.sql` + `seed_demo.sql` applied,
+**Status: done (2026-11-30).** Supabase project created, `init.sql` + `seed_demo.sql` applied,
 and verified: 4 tables, 6 doctors, 9 bookings, 2 call transcripts. `DATABASE_URL` is stored in
 the local `.env` (direct port 5432). Do not print or commit it.
 

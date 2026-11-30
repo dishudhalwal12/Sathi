@@ -38,6 +38,13 @@ CITIES = {
     "bengaluru": "Bengaluru",
     "pune": "Pune",
     "hyderabad": "Hyderabad",
+    "जयपुर": "Jaipur",
+    "दिल्ली": "Delhi",
+    "मुंबई": "Mumbai",
+    "बेंगलुरु": "Bengaluru",
+    "बैंगलोर": "Bengaluru",
+    "पुणे": "Pune",
+    "हैदराबाद": "Hyderabad",
 }
 
 SPECIALITIES = {
@@ -65,10 +72,45 @@ SPECIALITIES = {
     "fever": "General Physician",
     "sardi": "General Physician",
     "khansi": "General Physician",
+    "देंटिस्ट": "Dentist",
+    "दंत": "Dentist",
+    "दांत": "Dentist",
+    "दाँत": "Dentist",
+    "दिल": "Cardiologist",
+    "हृदय": "Cardiologist",
+    "त्वचा": "Dermatologist",
+    "चमड़ी": "Dermatologist",
+    "दाने": "Dermatologist",
+    "खुजली": "Dermatologist",
+    "बच्चा": "Pediatrician",
+    "बच्चे": "Pediatrician",
+    "बच्चों": "Pediatrician",
+    "बुखार": "General Physician",
+    "खांसी": "General Physician",
+    "सर्दी": "General Physician",
 }
 
-CONFIRM = ("haan", "han", "yes", "confirm", "theek", "thik", "ok", "okay", "book", "kar do")
-DENY = ("nahi", "nahin", "no ", "cancel", "mat karo")
+CONFIRM = (
+    "haan",
+    "han",
+    "yes",
+    "confirm",
+    "theek",
+    "thik",
+    "ok",
+    "okay",
+    "book",
+    "kar do",
+    "कर दो",
+    "करदो",
+    "हाँ",
+    "हां",
+    "ठीक",
+    "बुक",
+    "कन्फर्म",
+    "हो गया",
+)
+DENY = ("nahi", "nahin", "no ", "cancel", "mat karo", "नहीं", "मत करो", "रद्द")
 
 GREETING = (
     "Namaste! Main Saathi hoon. Aap kis doctor se milna chahte hain — "
@@ -154,7 +196,7 @@ class ReceptionistAgent:
     def greeting(self) -> str:
         first = (self.patient.full_name or "").split(" ")[0]
         prefix = f"Namaste {first} ji! " if first else "Namaste! "
-        return prefix + GREETING
+        return prefix + GREETING.removeprefix("Namaste! ")
 
     async def respond(self, session: AsyncSession, text: str, lang: str = "hi-en") -> AgentReply:
         """Turn one utterance into a reply, booking the appointment when confirmed."""

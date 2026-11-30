@@ -19,7 +19,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.config import Settings, normalise_database_url
 from app.core.ids import is_valid_user_code, new_user_code, normalise_user_code
-from app.core.time import is_open_now, now_ist, slot_times, to_hhmm, today_ist
+from app.core.time import today_ist, is_open_now, now_ist, slot_times, to_hhmm, today_ist
 from app.db.models import Booking, Doctor, Patient
 from app.services import db as db_service
 
@@ -148,8 +148,11 @@ def test_slot_grid_rejects_bad_windows() -> None:
 
 
 def test_open_now() -> None:
-    assert is_open_now("09:00", "20:00") is True
-    assert is_open_now("00:00", "00:01") is False
+    from app.core.time import combine_ist
+
+    noon = combine_ist(today_ist(), time(12, 0))
+    assert is_open_now("09:00", "20:00", now=noon) is True
+    assert is_open_now("00:00", "00:01", now=noon) is False
 
 
 def test_now_ist_is_timezone_aware() -> None:

@@ -223,12 +223,40 @@ async def booked_slots(session: AsyncSession, *, doctor_id: str, day: date) -> s
     return {slot for slot in result.scalars().all() if slot is not None}
 
 
-async def next_free_slot(session: AsyncSession, doctor: Doctor, day: date) -> time | None:
-    """First open slot of the day, or ``None`` when the day is full."""
+async def next_free_slot(
+    session: AsyncSession,
+    doctor: Doctor,
+    day: date,
+    *,
+    after: time | None = None,
+) -> time | None:
+    """First open slot of the day, or ``None`` when the day is full.
+
+    ``after`` skips wall-clock times that have already passed; callers booking
+    *today* pass ``now_ist().time()``. Tests and the slot grid can omit it.
+    """
     taken = await booked_slots(session, doctor_id=doctor.id, day=day)
     for slot in slot_times(doctor.open_time, doctor.close_time, doctor.avg_consult_minutes):
+        if after is not None and slot <= after:
+            continue
         if slot not in taken:
             return slot
+    return None
+
+
+async def next_available_slot(
+    session: AsyncSession, doctor: Doctor, *, horizon_days: int = 7
+) -> tuple[date, time] | None:
+    """First free appointment across today + the booking horizon."""
+    from datetime import timedelta
+
+    start = today_ist()
+    now = now_ist().time()
+    for offset in range(max(1, horizon_days)):
+        day = start + timedelta(days=offset)
+        slot = await next_free_slot(session, doctor, day, after=now if offset == 0 else None)
+        if slot is not None:
+            return day, slot
     return None
 
 
@@ -264,6 +292,7 @@ async def create_checkin(
     is_postgres: bool,
     source: str = "OFFLINE_QR",
     checked_in: bool = True,
+    preferred_slot: time | None = None,
 ) -> tuple[Booking, Patient, int]:
     """Create an ``OFFLINE_QR`` booking and return ``(booking, patient, wait)``.
 
@@ -277,6 +306,7 @@ async def create_checkin(
         )
 
     day = today_ist()
+    booking_day = day
     patient = await upsert_patient(session, full_name=full_name, phone=phone)
 
     for attempt in range(MAX_ALLOCATION_ATTEMPTS):
@@ -286,17 +316,27 @@ async def create_checkin(
             )
             slot_time = None
         else:
-            slot_time = await next_free_slot(session, doctor, day)
-            if slot_time is None:
-                raise ClinicClosedError(
-                    f"{doctor.clinic_name} has no appointment slots left today."
-                )
+            booking_day = day
+            if preferred_slot is not None:
+                taken = await booked_slots(session, doctor_id=doctor.id, day=day)
+                if preferred_slot <= now_ist().time():
+                    raise ConflictError("That appointment time has already passed. Please pick another.")
+                if preferred_slot in taken:
+                    raise ConflictError("That appointment slot was just taken. Please pick another.")
+                slot_time = preferred_slot
+            else:
+                found = await next_available_slot(session, doctor)
+                if found is None:
+                    raise ClinicClosedError(
+                        f"{doctor.clinic_name} has no appointment slots in the next 7 days."
+                    )
+                booking_day, slot_time = found
             token_number = None
 
         booking = Booking(
             patient_id=patient.id,
             doctor_id=doctor.id,
-            booking_date=day,
+            booking_date=booking_day,
             booking_type=doctor.booking_mode,
             source=source,
             token_number=token_number,
@@ -346,12 +386,30 @@ def checkin_status_payload(doctor: Doctor, *, day: date | None = None) -> dict[s
 # ---------------------------------------------------------------------------
 
 
+DEMO_DOCTOR_EMAILS = {
+    "TOKEN": "dr.mahesh@saathi.demo",
+    "APPOINTMENT": "dr.nishant@saathi.demo",
+}
+
+
 async def demo_doctor(session: AsyncSession, mode: str) -> Doctor:
-    """A seeded clinic for one-click judge login."""
-    result = await session.execute(
-        select(Doctor).where(Doctor.booking_mode == mode).order_by(Doctor.full_name)
+    """A seeded clinic for one-click judge login.
+
+    Pin the PRD demo doctors by email. Ordering by name used to return Dr. Kabir
+    Jain / Dr. Arjun Mehta once the full seed was loaded, which made the
+    dashboard label and the actual clinic disagree.
+    """
+    email = DEMO_DOCTOR_EMAILS.get(mode)
+    doctor = (
+        await session.scalar(select(Doctor).where(Doctor.email == email))
+        if email
+        else None
     )
-    doctor = result.scalars().first()
+    if doctor is None:
+        result = await session.execute(
+            select(Doctor).where(Doctor.booking_mode == mode).order_by(Doctor.full_name)
+        )
+        doctor = result.scalars().first()
     if doctor is None:
         raise NotFoundError(
             "No demo clinic is seeded for that mode. Run database/init.sql on this database."

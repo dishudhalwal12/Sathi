@@ -24,6 +24,7 @@ from app.core.config import Settings, get_settings
 from app.core.exceptions import SaathiError
 from app.core.logging import configure_logging
 from app.services import db
+from app.services.clinic_llm import ClinicLLMService
 from app.services.llm import LLMService
 from app.services.stt import STTService
 from app.services.tts import TTSService
@@ -79,6 +80,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # 2) Services (lazy model loading).
     app.state.llm = LLMService(settings)
+    app.state.clinic_llm = ClinicLLMService(settings)
     app.state.stt = STTService(settings)
     app.state.tts = TTSService(settings)
 

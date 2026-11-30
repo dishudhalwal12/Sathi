@@ -7,15 +7,16 @@
 | Mac | Apple M6, 32 GB RAM, 12 CPU cores, 211 GB free disk |
 | Docker | Desktop 29.9.3 running, 12 CPUs / 8 GB allocated to the VM |
 | Supabase | connected; 4 tables, 6 doctors, 9 bookings, 2 transcripts |
-| OpenCode Go | `deepseek-v4.1-flash`, streaming + tool calls working |
-| Streaming latency | first content ~2.2–2.7 s with `reasoning_effort: low` |
+| OpenCode Go | `deepseek-v4.1-flash` verified (streaming + tool calls); live voice currently uses `glm-5.3-flash` for lower latency |
+| Streaming latency | first content ~2.2–2.7 s with `reasoning_effort: low`; GLM-5.3 Flash ~2.5 s per clinic call vs ~6.7 s for DeepSeek |
 | Tool call | `check_slots` tool call returned correctly |
 | Database | `init.sql` + `seed_demo.sql` applied successfully |
 
 ## Required OpenCode Go details
 
 - Base URL: `https://opencode.ai/inference/go/openai/v1`
-- Model: `deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1017)
+- Model: `deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1017) or `glm-5.3-flash`
+  (the live voice config uses GLM-5.3 Flash because it answers faster; switch the env var for DeepSeek)
 - Headers:
   - `Authorization: Bearer <OPENCODE_API_KEY>`
   - `User-Agent: saathi-backend/1.0` — required; a generic Python UA gets HTTP 403
@@ -26,7 +27,6 @@
 
 ## Supabase details
 
-- Project region: Mumbai (ap-south-1)
 - `DATABASE_URL` is in the local `.env` (direct port 5432). Backend normalizes
   `postgresql://` to `postgresql+asyncpg://`.
 - Schema + seed applied. Do not re-run `init.sql` unless the project is reset.

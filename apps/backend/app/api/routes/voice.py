@@ -159,6 +159,7 @@ async def voice_socket(ws: WebSocket) -> None:
         return
 
     history: list[dict[str, Any]] = []
+    llm_context: dict[str, Any] = {}
     emergency_seen = False
     agent: ReceptionistAgent | None = None
     turn_count = 0
@@ -177,8 +178,8 @@ async def voice_socket(ws: WebSocket) -> None:
             await _send(
                 ws, {"type": "assistant_message", "turn_id": turn, "text": greeting, "lang": "hi-en"}
             )
-            if not await _speak(ws, tts, greeting, turn):
-                await _status(ws, "idle", turn)
+            await _speak(ws, tts, greeting, turn)
+            await _status(ws, "idle", turn)
 
         while True:
             message = await ws.receive()
@@ -206,7 +207,14 @@ async def voice_socket(ws: WebSocket) -> None:
                     await _status(ws, "idle", turn)
                     continue
                 emergency_seen |= await _run_turn(
-                    ws, agent, settings, tts, transcript.text, transcript.language or "hi-en", history
+                    ws,
+                    agent,
+                    settings,
+                    tts,
+                    transcript.text,
+                    transcript.language or "hi-en",
+                    history,
+                    llm_context,
                 )
                 continue
 
@@ -225,7 +233,9 @@ async def voice_socket(ws: WebSocket) -> None:
                 if not text:
                     await _send(ws, {"type": "error", "code": "empty_text", "message": "Type something first."})
                     continue
-                emergency_seen |= await _run_turn(ws, agent, settings, tts, text, "hi-en", history)
+                emergency_seen |= await _run_turn(
+                    ws, agent, settings, tts, text, "hi-en", history, llm_context
+                )
             elif kind == "interrupt":
                 await _status(ws, "idle", frame.get("turn_id"))
             elif kind == "end_call":
@@ -263,6 +273,7 @@ async def _run_turn(
     text: str,
     lang: str,
     history: list[dict[str, Any]],
+    llm_context: dict[str, Any] | None = None,
 ) -> bool:
     """One agent turn: transcript â†’ booking/emergency â†’ speech. Returns emergency flag."""
     turn = uuid.uuid4().hex
@@ -271,7 +282,17 @@ async def _run_turn(
     await _status(ws, "thinking", turn)
 
     async with db.session_scope() as session:
-        reply = await agent.respond(session, text, lang)
+        clinic_llm = getattr(ws.app.state, "clinic_llm", None)
+        if clinic_llm is not None and clinic_llm.configured:
+            try:
+                reply = await clinic_llm.respond(
+                    session, agent.patient, text, lang, history, llm_context
+                )
+            except Exception:
+                logger.exception("LLM receptionist failed; using the deterministic agent")
+                reply = await agent.respond(session, text, lang)
+        else:
+            reply = await agent.respond(session, text, lang)
         confirmation = (
             to_confirmation(reply.booking, reply.doctor) if reply.booking and reply.doctor else None
         )
@@ -300,8 +321,8 @@ async def _run_turn(
         ws, {"type": "assistant_message", "turn_id": turn, "text": reply.message, "lang": "hi-en"}
     )
     await _status(ws, "speaking", turn)
-    if not await _speak(ws, tts, reply.message, turn):
-        await _status(ws, "idle", turn)
+    await _speak(ws, tts, reply.message, turn)
+    await _status(ws, "idle", turn)
     return reply.emergency
 
 
