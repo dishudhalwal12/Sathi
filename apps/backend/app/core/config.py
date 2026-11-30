@@ -112,7 +112,14 @@ class Settings(BaseSettings):
     demo_mode: bool = True
     enable_demo_login: bool = True
 
-    # --- LLM (OpenRouter is OpenAI-compatible) -----------------------------
+    # --- LLM (OpenAI-compatible: OpenCode Go preferred, OpenRouter fallback) --
+    llm_provider: Literal["auto", "opencode", "openrouter"] = "auto"
+    opencode_api_key: str | None = None
+    opencode_base_url: str = "https://opencode.ai/inference/go/openai/v1"
+    opencode_model: str = "deepseek-v4.1-flash"
+    opencode_user_agent: str = "saathi-backend/1.0"
+    llm_reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = "low"
+    clinic_llm_max_tokens: int = Field(default=1200, ge=128, le=8192)
     openrouter_api_key: str | None = None
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     openrouter_site_url: str = "http://localhost:3000"
@@ -148,7 +155,7 @@ class Settings(BaseSettings):
     tts_sample_rate: int = Field(default=24000, ge=8000, le=48000)
 
     # --- Validators ---------------------------------------------------------
-    @field_validator("openrouter_api_key", mode="before")
+    @field_validator("openrouter_api_key", "opencode_api_key", mode="before")
     @classmethod
     def _blank_key_to_none(cls, value: object) -> object:
         if isinstance(value, str):
@@ -163,9 +170,68 @@ class Settings(BaseSettings):
 
     # --- Derived values -----------------------------------------------------
     @property
+    def resolved_llm_provider(self) -> Literal["opencode", "openrouter"] | None:
+        """Pick the configured provider; explicit setting wins over auto."""
+        if self.llm_provider == "opencode":
+            return "opencode" if self.opencode_api_key else None
+        if self.llm_provider == "openrouter":
+            return "openrouter" if self.openrouter_api_key else None
+        if self.opencode_api_key:
+            return "opencode"
+        if self.openrouter_api_key:
+            return "openrouter"
+        return None
+
+    @property
     def llm_configured(self) -> bool:
-        """True when a usable OpenRouter key is configured."""
-        return bool(self.openrouter_api_key)
+        """True when either provider has a usable key."""
+        return self.resolved_llm_provider is not None
+
+    @property
+    def resolved_llm_api_key(self) -> str | None:
+        return (
+            self.opencode_api_key
+            if self.resolved_llm_provider == "opencode"
+            else self.openrouter_api_key
+        )
+
+    @property
+    def resolved_llm_base_url(self) -> str:
+        return (
+            self.opencode_base_url
+            if self.resolved_llm_provider == "opencode"
+            else self.openrouter_base_url
+        )
+
+    @property
+    def resolved_llm_model(self) -> str:
+        return (
+            self.opencode_model
+            if self.resolved_llm_provider == "opencode"
+            else self.llm_model
+        )
+
+    @property
+    def llm_default_headers(self) -> dict[str, str]:
+        """Provider-specific headers.
+
+        OpenCode Go rejects generic HTTP-library user agents with HTTP 403 and
+        asks clients to identify themselves and send a stable session header.
+        The session header is added per request, not here.
+        """
+        if self.resolved_llm_provider == "opencode":
+            return {"User-Agent": self.opencode_user_agent}
+        return {
+            "HTTP-Referer": self.openrouter_site_url,
+            "X-Title": self.openrouter_app_name,
+        }
+
+    @property
+    def llm_extra_body(self) -> dict[str, object]:
+        """Provider-specific request body fields (OpenCode reasoning budget)."""
+        if self.resolved_llm_provider == "opencode" and self.llm_reasoning_effort:
+            return {"reasoning_effort": self.llm_reasoning_effort}
+        return {}
 
     @property
     def cors_origins_list(self) -> list[str]:

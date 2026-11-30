@@ -11,6 +11,7 @@ import asyncio
 import hashlib
 import logging
 import re
+import uuid
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
@@ -75,7 +76,7 @@ class LLMService:
 
     @property
     def configured(self) -> bool:
-        """True when an OpenRouter API key is present."""
+        """True when OpenCode Go or OpenRouter has a usable key."""
         return self._settings.llm_configured
 
     def build_messages(self, messages: Sequence[ChatMessage]) -> list[dict[str, str]]:
@@ -125,25 +126,24 @@ class LLMService:
                 from openai import AsyncOpenAI
 
                 self._client = AsyncOpenAI(
-                    api_key=self._settings.openrouter_api_key,
-                    base_url=self._settings.openrouter_base_url,
+                    api_key=self._settings.resolved_llm_api_key,
+                    base_url=self._settings.resolved_llm_base_url,
                     timeout=self._settings.llm_timeout_s,
                     max_retries=1,
-                    default_headers={
-                        "HTTP-Referer": self._settings.openrouter_site_url,
-                        "X-Title": self._settings.openrouter_app_name,
-                    },
+                    default_headers=self._settings.llm_default_headers,
                 )
         return self._client
 
     async def _stream_provider(self, messages: list[dict[str, str]]) -> AsyncIterator[str]:
         client = await self._get_client()
         stream = await client.chat.completions.create(
-            model=self._settings.llm_model,
+            model=self._settings.resolved_llm_model,
             messages=messages,  # type: ignore[arg-type] - plain OpenAI message dicts
             temperature=self._settings.llm_temperature,
             max_tokens=self._settings.llm_max_tokens,
             stream=True,
+            extra_headers={"x-opencode-session": f"ses_{uuid.uuid4().hex}"},
+            extra_body=self._settings.llm_extra_body,
         )
         async for chunk in stream:
             if not chunk.choices:

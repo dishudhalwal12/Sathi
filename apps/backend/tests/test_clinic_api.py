@@ -259,7 +259,7 @@ async def test_paused_clinic_refuses_walk_ins() -> None:
 
 
 @pytest.mark.asyncio
-async def test_full_appointment_day_refuses() -> None:
+async def test_full_appointment_day_rolls_to_next_day() -> None:
     try:
         await _with_db()
         async with db_service.session_scope() as session:
@@ -272,13 +272,13 @@ async def test_full_appointment_day_refuses() -> None:
             session.add(doctor)
             await session.flush()
 
-            await clinic.create_checkin(
+            first, _, _ = await clinic.create_checkin(
                 session, doctor=doctor, full_name="A", phone="9829012345", is_postgres=False
             )
-            with pytest.raises(ClinicClosedError):
-                await clinic.create_checkin(
-                    session, doctor=doctor, full_name="B", phone="9829023456", is_postgres=False
-                )
+            second, _, _ = await clinic.create_checkin(
+                session, doctor=doctor, full_name="B", phone="9829023456", is_postgres=False
+            )
+            assert second.booking_date > first.booking_date
     finally:
         await db_service.dispose_db()
 
