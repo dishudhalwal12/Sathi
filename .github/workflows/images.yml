@@ -1,0 +1,70 @@
+# ---------------------------------------------------------------------------
+# Publishes the prebuilt API image to GHCR so `scripts/up.*` can PULL instead
+# of building on a judge's laptop.
+#
+# The API image is the slow one: pip wheels + ~600 MB of Whisper/Kokoro
+# weights. Building it takes 10-20 minutes on a fresh machine and is the main
+# source of one-click failures (flaky CDN, corporate proxy, disk space).
+# Pulling the same image takes 2-4 minutes and needs no Python toolchain.
+#
+# The web image is intentionally NOT published: its NEXT_PUBLIC_API_URL is
+# baked at build time, and the launcher picks free ports at runtime, so the
+# web image is always built locally (fast, no model downloads).
+# ---------------------------------------------------------------------------
+name: Images
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/backend/**'
+      - 'docker/**'
+      - 'docker-compose.yml'
+      - '.github/workflows/images.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  API_IMAGE: ghcr.io/${{ github.repository_owner }}/saathi-api
+
+jobs:
+  api:
+    name: API image (linux/amd64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/backend
+          file: apps/backend/Dockerfile
+          # Only amd64 is published. Apple Silicon and other arches build
+          # locally through the same command the launcher falls back to.
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.API_IMAGE }}:latest
+            ${{ env.API_IMAGE }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=saathi-api
+          cache-to: type=gha,mode=max,scope=saathi-api

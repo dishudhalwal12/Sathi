@@ -62,10 +62,13 @@ services:
     restart: 'no'
 
   api:
+    # Prebuilt on GitHub Actions and pulled by scripts/up.* — building this
+    # image locally is the slow path (pip + ~600 MB of model weights) and is
+    # only used when the pull is unavailable or SAATHI_LOCAL_BUILD=1.
+    image: ${SAATHI_API_IMAGE:-ghcr.io/dishudhalwal12/saathi-api:latest}
     build:
       context: ./apps/backend
       dockerfile: Dockerfile
-    image: saathi-api:local
     ports:
       - '${API_PORT:-8000}:8000'
     environment:

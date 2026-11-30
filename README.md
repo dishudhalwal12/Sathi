@@ -18,6 +18,37 @@
 
 ---
 
+## One-click demo (judges start here)
+
+No Python, no Node, no `.env`, no API keys, no terminal. Install
+[Docker Desktop](https://www.docker.com/products/docker-desktop/) once, then:
+
+| OS | Do this |
+| --- | --- |
+| **Windows** | Double-click **`START-WINDOWS.cmd`** |
+| **macOS** | Double-click **`START-MAC.command`** |
+| **Linux** | `./scripts/up.sh` |
+
+That script, in order:
+
+1. Starts Docker Desktop if it is installed but asleep, and waits for the engine.
+2. **Pulls the prebuilt API image from GHCR** — the Whisper + Kokoro weights are
+   already inside it, so nothing is compiled or downloaded from Hugging Face.
+3. Builds the web image locally (fast; its API URL is baked per port so a busy
+   `:3000`/`:8000` still works).
+4. Starts `db` → schema/seed → `api` → `web`, waits for `/api/health`, and opens
+   the browser.
+
+First run on a fresh laptop: **~2–4 minutes** (mostly the image pull). Every later
+run: seconds. If the pull fails (firewall/offline), it automatically falls back to
+a local build; force that path with `--rebuild` / `-Rebuild`.
+
+The stack still books appointments with **no LLM key** — the deterministic
+receptionist handles the demo. Add `OPENCODE_API_KEY` or `OPENROUTER_API_KEY` to
+`.env` only if you want the real model.
+
+---
+
 > **Clinic build in progress.** Person 2's unified clinic web app is being rebuilt on
 > `feat/web-clinic-phase1` from `SAATHI_PRD_TRD.txt` — see
 > [`apps/web/README.md`](apps/web/README.md) and
@@ -201,45 +232,61 @@ curl -s -X POST http://localhost:8000/api/tts \
 ## One-click demo (Docker)
 
 The only prerequisite is [Docker Desktop](https://www.docker.com/products/docker-desktop/)
-(any OS). No Python, no Node, no `.env`, no API keys — the API image bakes Whisper
-and Kokoro, the database schema is applied automatically, and the receptionist
-still books when no LLM key is present.
+(any OS). No Python, no Node, no `.env`, no API keys — the prebuilt API image
+already contains Whisper and Kokoro, the database schema is applied automatically,
+and the receptionist still books when no LLM key is present.
 
 | OS | Do this |
 | --- | --- |
-| **Windows** | Double-click `scripts\up.cmd` — or run `.\scripts\up.ps1` |
-| **macOS / Linux** | `./scripts/up.sh` |
+| **Windows** | Double-click `START-WINDOWS.cmd` (or `scripts\up.cmd`) |
+| **macOS** | Double-click `START-MAC.command` (or `./scripts/up.sh`) |
+| **Linux** | `./scripts/up.sh` |
 
 What the launcher does, in order:
 
-1. Checks Docker Desktop is installed and running, with Compose v2.
-2. Picks free ports (reusing 3000/8000 when they are free) so an existing dev
+1. Finds Docker (including the non-PATH install locations) and starts Docker
+   Desktop if it is installed but not running, waiting up to 5 minutes.
+2. Pulls `ghcr.io/dishudhalwal12/saathi-api:latest` — prebuilt by
+   `.github/workflows/images.yml`, so no pip, no model download, no compile.
+3. Picks free ports (reusing 3000/8000 when they are free) so an existing dev
    server or local Postgres cannot break the start.
-3. Builds the two images — the first run downloads the model weights once,
-   every later run is cached.
-4. Starts `db` → schema/seed (`migrate`) → `api` → `web`, and waits until
-   `/api/health` reports `clinic_ready`, `stt_ready` and `tts_ready`.
-5. Opens **http://localhost:3000**.
+4. Builds the **web** image locally with those ports baked in.
+5. Starts `db` → schema/seed (`migrate`) → `api` → `web`, waits until
+   `/api/health` reports `clinic_ready`, and opens the browser.
 
 ```bash
-./scripts/up.sh --no-build   # skip the build on later runs
+./scripts/up.sh --rebuild    # force a local build of both images (slow path)
+./scripts/up.sh --no-pull    # offline: never contact the registry
 ./scripts/up.sh --fresh      # reset the database volume and reseed
 ./scripts/up.sh --down       # stop everything
 docker compose logs -f       # follow logs
 ```
 
-Under the hood it is still plain Compose, so `docker compose up -d --build` also
-works. Ports are configurable (`API_PORT=8001 WEB_PORT=3001 ./scripts/up.sh`);
-the database port is intentionally **not** published — use
-`docker compose exec db psql -U saathi -d saathi`.
+Under the hood it is still plain Compose, so `docker compose up -d` also works
+(it pulls the API image automatically). Ports are configurable
+(`API_PORT=8001 WEB_PORT=3001 ./scripts/up.sh`); the database port is
+intentionally **not** published — use `docker compose exec db psql -U saathi -d saathi`.
+
+Apple Silicon builds the API image locally instead of pulling the amd64 image,
+because Whisper/Kokoro under emulation is unusably slow (2–4 minutes, weights cached).
 
 Each start refreshes the demo cohort (`SAATHI-9001…9005` and their bookings) so
 the doctor dashboard and token queue always look alive; set `SEED_DEMO=false` to
 keep the database exactly as it is.
 
-> Docker images live in Docker's own VM disk, not inside this folder. After a
-> full reset (`docker compose down -v --rmi all`) run
-> `docker system prune -af --volumes` to reclaim the space.
+> Docker images live in Docker's own VM disk, not inside this folder. Reclaim
+> it with `./scripts/clean.sh --docker` (see "Self-contained by design").
+
+### If the one click fails
+
+| Symptom | Fix |
+| --- | --- |
+| "Docker Desktop is not installed" | Install it, open it once, re-run. It needs WSL 2 on Windows (the installer offers it). |
+| "Docker did not become ready" | Open Docker Desktop manually, wait for **Engine running**, re-run. |
+| "Docker Desktop is in Windows-containers mode" | Tray icon → **Switch to Linux containers**. |
+| Pull fails / corporate proxy | The launcher falls back to a local build automatically; or run `--rebuild`. |
+| Port 3000 or 8000 busy | Nothing to do — the launcher picks the next free port and bakes it into the web image. |
+| Out of disk | `./scripts/clean.sh --docker` then retry. |
 
 ## Contributing
 

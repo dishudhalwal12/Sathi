@@ -1,23 +1,27 @@
 # ---------------------------------------------------------------------------
-# Saathi — one-command Docker setup (Windows).
+# Saathi — one-click Docker setup (Windows).
 #
-#   .\scripts\up.ps1              # build if needed, start everything, wait healthy
-#   .\scripts\up.ps1 -NoBuild     # reuse images already on this machine
+#   .\scripts\up.ps1              # pull the API image, build web, start, open
+#   .\scripts\up.ps1 -Rebuild     # force a local build of both images
+#   .\scripts\up.ps1 -NoPull      # never contact the registry (offline demo)
 #   .\scripts\up.ps1 -Fresh       # wipe the database volume first
 #   .\scripts\up.ps1 -Down        # stop the stack
 #
-# Or double-click scripts\up.cmd — same thing without PowerShell policy prompts.
+# Double-click scripts\up.cmd (or START-WINDOWS.cmd in the repo root) — same
+# thing without PowerShell policy prompts.
 #
-# Nothing else is needed: no .env, no API keys, no Python/Node. The api image
-# bakes Whisper + Kokoro, compose applies the database schema, and the
-# deterministic receptionist books without an LLM key.
+# Nothing else is needed: no .env, no API keys, no Python/Node, no WSL setup
+# beyond what Docker Desktop installs itself.
 # ---------------------------------------------------------------------------
 [CmdletBinding()]
 param(
     [switch]$NoBuild,
+    [switch]$Rebuild,
+    [switch]$NoPull,
     [switch]$Fresh,
     [switch]$NoOpen,
-    [switch]$Down
+    [switch]$Down,
+    [switch]$Pause
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,12 +31,20 @@ Set-Location $repo
 function Info($message) { Write-Host "> $message" -ForegroundColor Magenta }
 function Ok($message) { Write-Host "OK $message" -ForegroundColor Green }
 function Warn($message) { Write-Host "! $message" -ForegroundColor Yellow }
+function Step($message) { Write-Host "  $message" -ForegroundColor DarkGray }
 function Fail($message) {
-    Write-Host "X $message" -ForegroundColor Red
+    Write-Host ""
+    Write-Host "SETUP FAILED: $message" -ForegroundColor Red
+    Write-Host ""
+    Write-Host "Copy these if you need help:" -ForegroundColor Yellow
+    Write-Host "  docker version"
+    Write-Host "  docker compose version"
+    Write-Host "  docker info"
+    if ($Pause) { Read-Host "Press Enter to close" }
     exit 1
 }
 
-# ── Docker present and running ──────────────────────────────────────────────
+# ── 1. Docker CLI ───────────────────────────────────────────────────────────
 $docker = Get-Command docker.exe -ErrorAction SilentlyContinue
 if (-not $docker) {
     $candidates = @(
@@ -48,27 +60,64 @@ if (-not $docker) {
     }
 }
 if (-not $docker) {
-    Fail "Docker is not installed. Install Docker Desktop with WSL2, then run this again: https://www.docker.com/products/docker-desktop/"
+    $desktop = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
+    if (-not (Test-Path $desktop)) {
+        Warn "Docker Desktop is not installed. Opening the download page…"
+        Start-Process 'https://www.docker.com/products/docker-desktop/' -ErrorAction SilentlyContinue
+        Fail "Install Docker Desktop (pick the WSL 2 backend), restart Windows if it asks, then double-click START-WINDOWS.cmd again."
+    }
+    Fail "Docker's CLI was not found even though Docker Desktop is installed. Open Docker Desktop once, then re-run."
 }
 
-& docker info *> $null
-if ($LASTEXITCODE -ne 0) {
-    Fail "Docker Desktop is not running (or still starting). Open it, wait for 'Engine running', then re-run this script."
+# ── 2. Docker engine: start Docker Desktop automatically ───────────────────
+function Test-Engine {
+    & docker info *> $null
+    return ($LASTEXITCODE -eq 0)
+}
+
+if ($Down) {
+    if (-not (Test-Engine)) { Fail "Docker Desktop is not running — nothing to stop." }
+    Info "stopping the Saathi stack"
+    & docker compose down --remove-orphans --timeout 10 *> $null
+    Ok "stopped (the database volume is kept; use -Fresh next run to reset it)"
+    if ($Pause) { Read-Host "Press Enter to close" }
+    exit 0
+}
+
+if (-not (Test-Engine)) {
+    $desktop = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
+    if (-not (Test-Path $desktop)) {
+        Fail "Docker Desktop is installed but its app was not found at $desktop. Reinstall Docker Desktop."
+    }
+    Info "Docker Desktop is not running — starting it for you (this can take a minute)"
+    Start-Process $desktop -ErrorAction SilentlyContinue
+
+    $waited = 0
+    Write-Host "  waiting for the Docker engine" -NoNewline
+    while (-not (Test-Engine)) {
+        if ($waited -ge 300) {
+            Write-Host ""
+            Fail "Docker did not become ready within 5 minutes. Open Docker Desktop, wait until it says 'Engine running', then retry."
+        }
+        Write-Host "." -NoNewline
+        Start-Sleep -Seconds 3
+        $waited += 3
+    }
+    Write-Host ""
+    Ok "Docker engine is ready"
 }
 
 & docker compose version *> $null
 if ($LASTEXITCODE -ne 0) {
-    Fail "Docker Compose v2 is required — it ships with Docker Desktop, so update Docker Desktop."
+    Fail "Docker Compose v2 is missing. It ships with Docker Desktop — update Docker Desktop and retry."
 }
 
-if ($Down) {
-    Info "stopping the Saathi stack"
-    & docker compose down --remove-orphans
-    Ok "stopped (the database volume is kept; use -Fresh next time to reset it)"
-    exit 0
+$osType = (& docker info --format '{{.OSType}}' 2>$null)
+if ($osType -and $osType.Trim() -ne 'linux') {
+    Fail "Docker Desktop is in Windows-containers mode. Right-click the Docker tray icon → 'Switch to Linux containers', then retry."
 }
 
-# ── Ports: never fight a foreign process (dev server, local Postgres) ───────
+# ── 3. Ports: never fight a foreign process (dev server, local Postgres) ───
 function Test-PortBusy([int]$Port) {
     $client = New-Object System.Net.Sockets.TcpClient
     try {
@@ -97,10 +146,6 @@ function Get-FreePort([int]$Preferred, [string]$Label) {
 # an older compose file, which would otherwise keep holding :3000/:8000.
 Info "stopping any previous Saathi containers"
 & docker compose down --remove-orphans --timeout 10 *> $null
-
-# Compose ignores containers from an older compose file that lack a config
-# hash (they were created with fixed container_name before this setup); they
-# would keep holding :3000/:8000, so remove them by their legacy names.
 foreach ($legacy in @('saathi-api', 'saathi-web', 'saathi-db')) {
     & docker rm -f $legacy *> $null
 }
@@ -119,17 +164,61 @@ $env:WEB_PORT = "$webPort"
 $env:NEXT_PUBLIC_API_URL = "http://localhost:$apiPort"
 $env:NEXT_PUBLIC_APP_URL = "http://localhost:$webPort"
 
-if ($NoBuild) {
-    Info "starting the stack from existing images"
-    & docker compose up -d
-} else {
-    Info "starting the stack (first run builds images and bakes ~600 MB of models)"
-    & docker compose up -d --build
+# ── 4. Images ──────────────────────────────────────────────────────────────
+$apiImage = $env:SAATHI_API_IMAGE
+if (-not $apiImage) { $apiImage = 'ghcr.io/dishudhalwal12/saathi-api:latest' }
+$env:SAATHI_API_IMAGE = $apiImage
+
+function Test-ApiImage {
+    & docker image inspect $apiImage *> $null
+    return ($LASTEXITCODE -eq 0)
 }
+
+$pulled = $false
+if (-not $NoPull -and -not $Rebuild -and -not $NoBuild) {
+    Info "pulling the prebuilt API image (fast path — ~2 GB, no local build)"
+    & docker pull --quiet $apiImage
+    if ($LASTEXITCODE -eq 0 -and (Test-ApiImage)) {
+        $pulled = $true
+    } else {
+        Warn "could not pull $apiImage — falling back to a local build"
+    }
+}
+
+if ($NoBuild -and -not (Test-ApiImage)) {
+    Fail "no local API image and -NoBuild was given. Re-run without -NoBuild."
+}
+
+Info "building the web image (Next.js, no model downloads)…"
+& docker compose build web
+if ($LASTEXITCODE -ne 0) {
+    & docker compose logs --no-color --tail=60
+    Fail "the web image failed to build (usually no network to npmjs.com)"
+}
+
+if ($Rebuild) {
+    Info "building both images locally (-Rebuild) — the API image bakes ~600 MB of speech models, expect 10-20 min on a fresh machine"
+    & docker compose build
+    if ($LASTEXITCODE -ne 0) {
+        & docker compose logs --no-color --tail=60
+        Fail "the local build failed — the log above says why"
+    }
+} elseif (-not (Test-ApiImage)) {
+    Info "building the API image locally (first run: pip + ~600 MB of Whisper/Kokoro weights; 10-20 min)"
+    & docker compose build api
+    if ($LASTEXITCODE -ne 0) {
+        Fail "the API image failed to build. Check your connection to pypi.org and huggingface.co, then retry."
+    }
+}
+
+# ── 5. Start ───────────────────────────────────────────────────────────────
+Info "starting the stack"
+& docker compose up -d --no-build --remove-orphans
 if ($LASTEXITCODE -ne 0) {
     Start-Sleep -Seconds 1
+    & docker compose ps
     & docker compose logs --no-color --tail=80
-    Fail "docker compose up failed — the logs above say why"
+    Fail "docker compose up failed — the log above says why"
 }
 
 function Test-Url([string]$Url) {
@@ -147,25 +236,26 @@ function Test-Url([string]$Url) {
     }
 }
 
-function Wait-Health([string]$Url, [int]$TimeoutSeconds) {
-    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-    while ((Get-Date) -lt $deadline) {
-        if (Test-Url $Url) { return $true }
-        Start-Sleep -Seconds 2
+Info "waiting for the API to become healthy (models warm once)…"
+$deadline = (Get-Date).AddSeconds(600)
+while (-not (Test-Url "http://localhost:$apiPort/api/health")) {
+    if ((Get-Date) -gt $deadline) {
+        & docker compose ps
+        & docker compose logs --no-color --tail=80
+        Fail "the API did not become healthy within 10 minutes — logs above"
     }
-    return $false
+    Start-Sleep -Seconds 2
 }
 
-Info "waiting for the API to become healthy (models warm once)..."
-if (-not (Wait-Health "http://localhost:$apiPort/api/health" 600)) {
-    & docker compose logs --no-color --tail=80
-    Fail "the API did not become healthy within 10 minutes — logs above"
-}
-
-Info "waiting for the web app..."
-if (-not (Wait-Health "http://localhost:$webPort/" 180)) {
-    & docker compose logs --no-color --tail=80
-    Fail "the web app did not answer within 3 minutes — logs above"
+Info "waiting for the web app…"
+$deadline = (Get-Date).AddSeconds(180)
+while (-not (Test-Url "http://localhost:$webPort/")) {
+    if ((Get-Date) -gt $deadline) {
+        & docker compose ps
+        & docker compose logs --no-color --tail=80
+        Fail "the web app did not answer within 3 minutes — logs above"
+    }
+    Start-Sleep -Seconds 2
 }
 
 try {
@@ -186,8 +276,12 @@ Write-Host "  Health       http://localhost:$apiPort/api/health"
 Write-Host "  Logs         docker compose logs -f"
 Write-Host "  Stop         .\scripts\up.ps1 -Down"
 Write-Host "  Reset        .\scripts\up.ps1 -Fresh"
+Write-Host "  Rebuild      .\scripts\up.ps1 -Rebuild"
 Write-Host ""
 
 if (-not $NoOpen) {
     Start-Process "http://localhost:$webPort"
+}
+if ($Pause) {
+    Read-Host "Saathi is up. Press Enter to close this window"
 }

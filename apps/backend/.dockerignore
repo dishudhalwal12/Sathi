@@ -1,0 +1,15 @@
+# Keep the API build context tiny — only these files are copied into the image.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+data/
+tests/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+Dockerfile
+.dockerignore
