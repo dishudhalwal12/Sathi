@@ -23,6 +23,8 @@ sqlalchemy[asyncio]>=2.0.36
 asyncpg>=0.30.0
 greenlet>=3.1.1
 aiosqlite>=0.20.0
+# Windows ships no IANA timezone database; zoneinfo("Asia/Kolkata") needs this.
+tzdata>=2024.1
 
 # --- LLM client (OpenRouter is OpenAI-compatible) ---------------------------
 openai>=1.55.0

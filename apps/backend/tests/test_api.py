@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -22,12 +21,16 @@ from app.main import create_app
 
 
 @pytest.fixture()
-def client(tmp_path: Path) -> Iterator[TestClient]:
+def client() -> Iterator[TestClient]:
     settings = Settings(
-        database_url=f"sqlite+aiosqlite:///{tmp_path / 'test.db'}",
+        # In-memory: the suite writes nothing to disk (StaticPool shares it).
+        database_url="sqlite+aiosqlite://",
         warm_models=False,
         openrouter_api_key=None,
         llm_model="test/model",
+        # Pin the model settings: a developer's local .env must not change assertions.
+        stt_model="small",
+        tts_engine="kokoro",
     )
     with TestClient(create_app(settings)) as test_client:
         yield test_client
