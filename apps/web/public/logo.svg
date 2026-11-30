@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Sathi">
+  <defs>
+    <linearGradient id="sathi-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b7bff" />
+      <stop offset="0.55" stop-color="#6d5dfc" />
+      <stop offset="1" stop-color="#4534c4" />
+    </linearGradient>
+    <linearGradient id="sathi-ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" />
+      <stop offset="1" stop-color="#e6e0ff" />
+    </linearGradient>
+    <radialGradient id="sathi-glow" cx="0.5" cy="0.32" r="0.75">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.28" />
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="118" fill="url(#sathi-bg)" />
+  <rect width="512" height="512" rx="118" fill="url(#sathi-glow)" />
+
+  <!-- two linked rings: “sathi” = companion / connection -->
+  <circle cx="256" cy="256" r="150" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="3" />
+  <g fill="none" stroke="url(#sathi-ring)" stroke-width="38" stroke-linecap="round">
+    <circle cx="204" cy="256" r="74" />
+    <circle cx="308" cy="256" r="74" stroke-opacity="0.9" />
+  </g>
+  <circle cx="256" cy="256" r="16" fill="#ffffff" />
+</svg>

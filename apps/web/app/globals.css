@@ -1,0 +1,222 @@
+@import "tailwindcss";
+
+/* The app is dark by default; `.light` on <html> switches the semantic tokens. */
+@custom-variant light (&:where(.light, .light *));
+
+/* ------------------------------------------------------------------------- */
+/*  Saathi palette — violet / indigo brand scale (shared with the brand SVG).  */
+/* ------------------------------------------------------------------------- */
+@theme {
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, "Noto Sans Devanagari", "Noto Sans", sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  --color-saathi-50: #f4f2ff;
+  --color-saathi-100: #ebe7ff;
+  --color-saathi-200: #d9d3ff;
+  --color-saathi-300: #bfb5ff;
+  --color-saathi-400: #a291ff;
+  --color-saathi-500: #8b7bff;
+  --color-saathi-600: #6d5dfc;
+  --color-saathi-700: #5b4ae0;
+  --color-saathi-800: #4534c4;
+  --color-saathi-900: #3728a0;
+  --color-saathi-950: #1f1657;
+
+  --animate-rise: rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-fade: fade 0.35s ease-out both;
+  --animate-glow: glow 3.4s ease-in-out infinite;
+  --animate-float: float 8s ease-in-out infinite;
+  --animate-meter: meter 1.1s ease-in-out infinite;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(12px) scale(0.995);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes glow {
+    0%,
+    100% {
+      opacity: 0.5;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.85;
+      transform: scale(1.05);
+    }
+  }
+
+  @keyframes float {
+    0%,
+    100% {
+      transform: translate3d(0, 0, 0);
+    }
+    50% {
+      transform: translate3d(0, -10px, 0);
+    }
+  }
+
+  @keyframes meter {
+    0%,
+    100% {
+      transform: scaleY(0.35);
+  }
+    50% {
+      transform: scaleY(1);
+    }
+  }
+}
+
+/* Semantic tokens: swapped by the `.light` class on <html>. */
+@theme inline {
+  --color-surface-0: var(--surface-0);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-subtle: var(--ink-subtle);
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+
+    --surface-0: #0b0b12;
+    --surface-1: #11111c;
+    --surface-2: #171726;
+    --surface-3: #1f1f33;
+    --line: #26263c;
+    --line-strong: #34344f;
+    --ink: #f5f5fb;
+    --ink-muted: #a7a4c4;
+    --ink-subtle: #76739a;
+  }
+
+  html.light {
+    color-scheme: light;
+
+    --surface-0: #f5f4fb;
+    --surface-1: #ffffff;
+    --surface-2: #f3f1fc;
+    --surface-3: #e9e5f9;
+    --line: #e4dff5;
+    --line-strong: #d3ccef;
+    --ink: #171427;
+    --ink-muted: #5d5878;
+    --ink-subtle: #8d88a8;
+  }
+
+  * {
+    border-color: var(--line);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--surface-0);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overflow-x: hidden;
+  }
+
+  ::selection {
+    background-color: color-mix(in oklab, var(--color-saathi-500) 45%, transparent);
+    color: var(--ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-saathi-400);
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in oklab, var(--ink-subtle) 35%, transparent);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+}
+
+/* ------------------------------------------------------------------------- */
+/*  Utilities                                                                */
+/* ------------------------------------------------------------------------- */
+@utility safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+@utility safe-top {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility glass {
+  background-color: color-mix(in oklab, var(--surface-1) 72%, transparent);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+@utility text-glow {
+  text-shadow: 0 0 28px color-mix(in oklab, var(--color-saathi-400) 55%, transparent);
+}
+
+@utility grid-hairline {
+  background-image:
+    linear-gradient(to right, color-mix(in oklab, var(--line) 55%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklab, var(--line) 55%, transparent) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
