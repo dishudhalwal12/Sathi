@@ -37,6 +37,9 @@ numpy>=1.26.4,<2.2.0
 onnxruntime>=1.20.0
 huggingface-hub>=0.26.0
 
-# --- Text-to-speech: Kokoro ONNX (bundles espeak-ng, CPU-safe) --------------
+# --- Text-to-speech ---------------------------------------------------------
+# Kokoro ONNX is the offline fallback baked into the Docker image.
 kokoro-onnx>=0.4.0
 soundfile>=0.12.1
+# Microsoft Edge neural voices: no-key Indian English/Hindi fallback.
+edge-tts>=7.0.0

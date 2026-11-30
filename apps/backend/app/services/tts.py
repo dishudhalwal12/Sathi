@@ -1,17 +1,28 @@
-"""Kokoro ONNX text-to-speech: lazy loading, WAV output and the voice catalog.
+"""Text-to-speech providers: Sarvam Bulbul, Edge neural voices, and Kokoro ONNX.
 
-Model files are resolved from ``KOKORO_MODEL_DIR`` / ``KOKORO_MODEL_PATH`` with
-a repo-local default. The voice catalog is read straight from the ``voices-v1.0.bin``
-archive (a NumPy ``.npz``) so listing voices never requires loading the ONNX graph.
+Provider selection is deliberately explicit:
+
+* ``sarvam`` — Sarvam Bulbul V4 Flash. The best natural Indian-English and
+  Hinglish voice we tested, with sub-250 ms time-to-first-audio on Sarvam's
+  streaming stack. Requires ``SARVAM_API_KEY``.
+* ``edge`` — Microsoft Edge neural voices (``en-IN-NeerjaNeural`` by default).
+  No key, far more natural than the bundled Kokoro voice for Indian English.
+* ``kokoro`` — the offline ONNX fallback baked into the Docker image.
+* ``auto`` — Sarvam when a key exists, then Edge when installed, then Kokoro.
+
+The service keeps the original Kokoro voice-catalog behaviour and exposes the
+same ``SynthesizedAudio`` contract to the REST and WebSocket layers.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import importlib.util
 import io
 import logging
 import re
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -59,6 +70,82 @@ _FALLBACK_VOICES: tuple[str, ...] = (
     "zm_yunxi",
 )
 
+#: Curated Sarvam Bulbul V4 Flash personas. These are the voices that sound
+#: conversational rather than like a public-address announcement; the full
+#: 200+ catalog is documented at docs.sarvam.ai.
+_SARVAM_VOICES: tuple[VoiceInfo, ...] = (
+    VoiceInfo(
+        id="simran_enhi_customer",
+        name="Simran — warm customer care (Hinglish)",
+        lang="en-IN",
+        gender="female",
+    ),
+    VoiceInfo(
+        id="ishita_enhi_customer_expressive",
+        name="Ishita — expressive customer care (Hinglish)",
+        lang="en-IN",
+        gender="female",
+    ),
+    VoiceInfo(
+        id="neha_en_customer",
+        name="Neha — Indian English customer care",
+        lang="en-IN",
+        gender="female",
+    ),
+    VoiceInfo(
+        id="shubh_enhi_ads",
+        name="Shubh — confident Hinglish host",
+        lang="en-IN",
+        gender="male",
+    ),
+    VoiceInfo(
+        id="ritu_hi_customer",
+        name="Ritu — Hindi customer care",
+        lang="hi-IN",
+        gender="female",
+    ),
+    VoiceInfo(
+        id="shreya_hi_conversational",
+        name="Shreya — natural Hindi conversation",
+        lang="hi-IN",
+        gender="female",
+    ),
+    VoiceInfo(
+        id="aditya_hi_conversational",
+        name="Aditya — natural Hindi conversation",
+        lang="hi-IN",
+        gender="male",
+    ),
+)
+
+#: Microsoft Edge neural voices, all available without an API key.
+_EDGE_VOICES: tuple[VoiceInfo, ...] = (
+    VoiceInfo(
+        id="en-IN-NeerjaNeural",
+        name="Neerja — Indian English",
+        lang="en-IN",
+        gender="female",
+    ),
+    VoiceInfo(
+        id="en-IN-PrabhatNeural",
+        name="Prabhat — Indian English",
+        lang="en-IN",
+        gender="male",
+    ),
+    VoiceInfo(
+        id="hi-IN-SwaraNeural",
+        name="Swara — Hindi",
+        lang="hi-IN",
+        gender="female",
+    ),
+    VoiceInfo(
+        id="hi-IN-MadhurNeural",
+        name="Madhur — Hindi",
+        lang="hi-IN",
+        gender="male",
+    ),
+)
+
 #: Voice id layout: <language letter><gender letter>_<name>.
 _LANGUAGE_BY_PREFIX: dict[str, str] = {
     "a": "en-US",
@@ -88,20 +175,23 @@ _LANG_ARG_BY_PREFIX: dict[str, str] = {
 #: Character ranges treated as sentence boundaries when clamping long text.
 _SENTENCE_BOUNDARIES = (". ", "? ", "! ", "। ", "… ", "; ", ", ")
 
+_DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+
 
 @dataclass(frozen=True, slots=True)
 class SynthesizedAudio:
-    """A rendered WAV clip plus metadata surfaced through response headers."""
+    """A rendered audio clip plus metadata surfaced through response headers."""
 
     audio: bytes
     sample_rate: int
     voice: str
     text: str
     truncated: bool
+    mime: str = "audio/wav"
 
 
 class TTSService:
-    """Owns the process-wide Kokoro model and the voice catalog."""
+    """Owns the selected TTS provider, its catalog, and any local ONNX model."""
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
@@ -114,12 +204,20 @@ class TTSService:
     # --- readiness ---------------------------------------------------------
 
     @property
+    def engine_name(self) -> str:
+        """The provider actually in use (``auto`` resolved)."""
+        return self._settings.resolved_tts_engine
+
+    @property
     def engine_enabled(self) -> bool:
-        """This build ships the Kokoro engine only."""
-        return self._settings.tts_engine == "kokoro"
+        return self.engine_name in {"kokoro", "sarvam", "edge"}
 
     @property
     def package_available(self) -> bool:
+        if self.engine_name == "sarvam":
+            return importlib.util.find_spec("httpx") is not None
+        if self.engine_name == "edge":
+            return importlib.util.find_spec("edge_tts") is not None
         return (
             importlib.util.find_spec("kokoro_onnx") is not None
             and importlib.util.find_spec("soundfile") is not None
@@ -127,6 +225,8 @@ class TTSService:
 
     @property
     def files_present(self) -> bool:
+        if self.engine_name != "kokoro":
+            return True
         return (
             self._settings.kokoro_model_file.is_file()
             and self._settings.kokoro_voices_file.is_file()
@@ -135,6 +235,10 @@ class TTSService:
     @property
     def available(self) -> bool:
         """Cheap readiness check used by /api/health and /api/config."""
+        if self.engine_name == "sarvam":
+            return bool(self._settings.sarvam_api_key)
+        if self.engine_name == "edge":
+            return self.package_available
         return (
             self.engine_enabled
             and self.package_available
@@ -145,7 +249,7 @@ class TTSService:
     # --- voice catalog -----------------------------------------------------
 
     async def get_voices(self) -> list[VoiceInfo]:
-        """Return the voice catalog, reading the voices archive at most once."""
+        """Return the voice catalog, reading the Kokoro archive at most once."""
         if self._voices is None:
             async with self._voices_lock:
                 if self._voices is None:
@@ -153,6 +257,11 @@ class TTSService:
         return list(self._voices)
 
     def _read_voices(self) -> list[VoiceInfo]:
+        if self.engine_name == "sarvam":
+            return list(_SARVAM_VOICES)
+        if self.engine_name == "edge":
+            return list(_EDGE_VOICES)
+
         voices_path = self._settings.kokoro_voices_file
         if not voices_path.is_file():
             logger.warning(
@@ -214,8 +323,9 @@ class TTSService:
 
     async def warm(self) -> None:
         """Best-effort background load triggered from the lifespan handler."""
-        await self._ensure_model()
         await self.get_voices()
+        if self.engine_name == "kokoro":
+            await self._ensure_model()
 
     # --- synthesis ---------------------------------------------------------
 
@@ -226,27 +336,28 @@ class TTSService:
         voice: str | None = None,
         speed: float | None = None,
     ) -> SynthesizedAudio:
-        """Render ``text`` to a 16-bit PCM WAV clip.
+        """Render ``text`` with the selected provider.
 
         Input validation (unknown voice, empty text) runs *before* the model
         availability check so callers always get a 422 for a bad request, even
-        on a machine where the model files were never downloaded.
+        when a cloud key is missing or the ONNX files were never downloaded.
         """
         voices = await self.get_voices()
         voice_ids = [info.id for info in voices]
 
-        requested_voice = (voice or "").strip() or self._settings.tts_default_voice
+        default_voice = self._default_voice()
+        requested_voice = (voice or "").strip() or default_voice
         if requested_voice not in voice_ids:
             if voice:
                 sample = ", ".join(sorted(voice_ids)[:8])
                 raise InvalidRequestError(
                     f"Voice {requested_voice!r} is not available. Try one of: {sample} …"
                 )
-            # The configured default is missing from this voices file: degrade.
-            requested_voice = min(voice_ids)
+            # The configured default is missing from this catalog: degrade.
+            requested_voice = voice_ids[0]
             logger.warning(
                 "TTS default voice %r is unavailable; using %r",
-                self._settings.tts_default_voice,
+                default_voice,
                 requested_voice,
             )
 
@@ -257,14 +368,27 @@ class TTSService:
         if not self.available:
             raise ModelUnavailableError(self._unavailable_message())
 
-        model = await self._ensure_model()
         speed_value = self._clamp_speed(speed)
-        try:
-            audio, sample_rate = await asyncio.to_thread(
-                self._render, model, prepared_text, requested_voice, speed_value
+        if self.engine_name == "sarvam":
+            return await self._synthesize_sarvam(
+                prepared_text, requested_voice, speed_value, truncated
             )
+        if self.engine_name == "edge":
+            return await self._synthesize_edge(
+                prepared_text, requested_voice, speed_value, truncated
+            )
+        return await self._synthesize_kokoro(
+            prepared_text, requested_voice, speed_value, truncated
+        )
+
+    async def _synthesize_kokoro(
+        self, text: str, voice: str, speed: float, truncated: bool
+    ) -> SynthesizedAudio:
+        model = await self._ensure_model()
+        try:
+            audio, sample_rate = await asyncio.to_thread(self._render, model, text, voice, speed)
         except Exception as exc:
-            logger.exception("TTS synthesis failed")
+            logger.exception("Kokoro TTS synthesis failed")
             raise SaathiError(
                 "Text-to-speech could not generate audio for this text. Please try again."
             ) from exc
@@ -272,9 +396,129 @@ class TTSService:
         return SynthesizedAudio(
             audio=audio,
             sample_rate=sample_rate,
-            voice=requested_voice,
-            text=prepared_text,
+            voice=voice,
+            text=text,
             truncated=truncated,
+            mime="audio/wav",
+        )
+
+    async def _synthesize_sarvam(
+        self, text: str, voice: str, speed: float, truncated: bool
+    ) -> SynthesizedAudio:
+        """Synthesize with Sarvam Bulbul V4 Flash.
+
+        Sarvam's REST endpoint returns base64 WAV audio. It is fast enough for
+        conversation (the model advertises <250 ms time-to-first-audio) and
+        avoids a second long-lived socket in the backend.
+        """
+        api_key = (self._settings.sarvam_api_key or "").strip()
+        if not api_key:
+            raise ModelUnavailableError(self._unavailable_message())
+
+        import httpx
+
+        payload = {
+            "text": text,
+            "language_code": self._sarvam_language(text),
+            "speaker": voice,
+            "model": self._settings.sarvam_model,
+            "pace": speed,
+            "pitch": 0.0,
+            "loudness": 1.0,
+            "temperature": 0.5,
+            "enable_preprocessing": True,
+            "output_audio_codec": "wav",
+            "speech_sample_rate": 24000,
+        }
+        headers = {
+            "api-subscription-key": api_key,
+            "Content-Type": "application/json",
+        }
+        started = time.perf_counter()
+        try:
+            async with httpx.AsyncClient(timeout=self._settings.sarvam_timeout_seconds) as client:
+                response = await client.post(
+                    f"{self._settings.sarvam_base_url.rstrip('/')}/text-to-speech",
+                    json=payload,
+                    headers=headers,
+                )
+        except httpx.HTTPError as exc:
+            logger.warning("Sarvam TTS request failed: %s", exc)
+            raise SaathiError(
+                "The premium voice service could not be reached. Please try again."
+            ) from exc
+
+        if response.status_code != 200:
+            detail = _sarvam_error(response)
+            logger.warning("Sarvam TTS HTTP %s: %s", response.status_code, detail)
+            raise SaathiError(f"Premium voice generation failed: {detail}")
+
+        try:
+            data = response.json()
+            encoded = (data.get("audios") or [None])[0]
+            if not encoded:
+                raise ValueError("Sarvam returned no audio")
+            audio = base64.b64decode(encoded)
+        except (ValueError, TypeError, KeyError) as exc:
+            logger.warning("Sarvam TTS returned an unexpected body: %s", response.text[:300])
+            raise SaathiError("Premium voice generation returned an invalid response.") from exc
+
+        logger.info(
+            "Sarvam TTS voice=%s chars=%s latency=%.0fms",
+            voice,
+            len(text),
+            (time.perf_counter() - started) * 1000,
+        )
+        return SynthesizedAudio(
+            audio=audio,
+            sample_rate=24000,
+            voice=voice,
+            text=text,
+            truncated=truncated,
+            mime="audio/wav",
+        )
+
+    async def _synthesize_edge(
+        self, text: str, voice: str, speed: float, truncated: bool
+    ) -> SynthesizedAudio:
+        """Synthesize with Microsoft Edge's neural TTS (no key required)."""
+        try:
+            import edge_tts
+        except ImportError as exc:
+            raise ModelUnavailableError(self._unavailable_message()) from exc
+
+        # Edge exposes rate as a signed percentage, not a multiplier.
+        rate_percent = round((speed - 1.0) * 100)
+        rate = f"{rate_percent:+d}%"
+        started = time.perf_counter()
+        try:
+            communicate = edge_tts.Communicate(text, voice=voice, rate=rate)
+            chunks: list[bytes] = []
+            async for chunk in communicate.stream():
+                if chunk.get("type") == "audio" and chunk.get("data"):
+                    chunks.append(chunk["data"])
+        except Exception as exc:
+            logger.warning("Edge TTS failed: %s", exc)
+            raise SaathiError(
+                "The fallback voice service could not be reached. Please try again."
+            ) from exc
+
+        audio = b"".join(chunks)
+        if not audio:
+            raise SaathiError("The fallback voice service returned no audio.")
+        logger.info(
+            "Edge TTS voice=%s chars=%s latency=%.0fms",
+            voice,
+            len(text),
+            (time.perf_counter() - started) * 1000,
+        )
+        return SynthesizedAudio(
+            audio=audio,
+            sample_rate=24000,
+            voice=voice,
+            text=text,
+            truncated=truncated,
+            mime="audio/mpeg",
         )
 
     def _render(self, model: Any, text: str, voice: str, speed: float) -> tuple[bytes, int]:
@@ -287,7 +531,9 @@ class TTSService:
             speed=speed,
             lang=_lang_arg_for(voice),
         )
-        audio = np.nan_to_num(np.asarray(samples, dtype=np.float32), nan=0.0, posinf=1.0, neginf=-1.0)
+        audio = np.nan_to_num(
+            np.asarray(samples, dtype=np.float32), nan=0.0, posinf=1.0, neginf=-1.0
+        )
         np.clip(audio, -1.0, 1.0, out=audio)
 
         buffer = io.BytesIO()
@@ -317,12 +563,37 @@ class TTSService:
         value = self._settings.tts_default_speed if speed is None else float(speed)
         return max(self._settings.tts_min_speed, min(self._settings.tts_max_speed, value))
 
+    def _default_voice(self) -> str:
+        if self.engine_name == "sarvam":
+            return self._settings.sarvam_voice
+        if self.engine_name == "edge":
+            return self._settings.edge_voice
+        return self._settings.tts_default_voice
+
+    def _sarvam_language(self, text: str) -> str:
+        configured = (self._settings.sarvam_language or "").strip()
+        if configured and configured.lower() != "auto":
+            return configured
+        return "hi-IN" if _DEVANAGARI_RE.search(text) else "en-IN"
+
     def _unavailable_message(self) -> str:
-        if not self.engine_enabled:
+        if self.engine_name == "sarvam":
+            if not self._settings.sarvam_api_key:
+                return (
+                    "Premium voice (Sarvam Bulbul V4 Flash) needs SARVAM_API_KEY. "
+                    "Add it to .env and restart the API, or set TTS_ENGINE=auto to use "
+                    "the Edge fallback until the key is available."
+                )
+            return "Premium voice is unavailable. Check SARVAM_API_KEY and the server logs."
+        if self.engine_name == "edge":
             return (
-                f"TTS_ENGINE={self._settings.tts_engine!r} is configured, but this build "
-                "ships the Kokoro engine only. Set TTS_ENGINE=kokoro (the optional Veena "
-                "stack is not installed)."
+                "Edge neural voices need the 'edge-tts' package. Install the backend "
+                "requirements and restart the API, or set TTS_ENGINE=kokoro."
+            )
+        if self._settings.tts_engine == "veena":
+            return (
+                "TTS_ENGINE=veena is not installed in this build. Set TTS_ENGINE=kokoro "
+                "or TTS_ENGINE=sarvam."
             )
         if not self.files_present:
             missing = [
@@ -345,6 +616,20 @@ class TTSService:
             "Text-to-speech could not be initialised "
             f"({self._last_error or 'unknown error'}). Check the server logs."
         )
+
+
+def _sarvam_error(response: Any) -> str:
+    """Extract a human-readable message from Sarvam's error envelope."""
+    try:
+        body = response.json()
+    except ValueError:
+        return response.text[:200] or f"HTTP {response.status_code}"
+    error = body.get("error") if isinstance(body, dict) else None
+    if isinstance(error, dict):
+        return str(error.get("message") or error.get("code") or "unknown error")
+    if isinstance(body, dict) and body.get("detail"):
+        return str(body["detail"])
+    return f"HTTP {response.status_code}"
 
 
 def _voice_info(voice_id: str) -> VoiceInfo:

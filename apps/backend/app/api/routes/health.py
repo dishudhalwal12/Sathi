@@ -38,7 +38,7 @@ async def health(
         status="ok" if database_ready else "degraded",
         version=settings.app_version,
         stt_model=stt.model_label,
-        tts_engine=settings.tts_engine,
+        tts_engine=tts.engine_name,
         llm_configured=settings.llm_configured,
         models_ready=ModelsReady(stt=stt.available, tts=tts.available),
         stt_ready=stt.available,

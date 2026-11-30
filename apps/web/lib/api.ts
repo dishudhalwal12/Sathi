@@ -6,6 +6,11 @@
  * working when a judge opens the deployed link from another machine, instead of
  * silently calling *their* localhost. WebSocket URLs derive the same way and use
  * `wss://` when the page is https.
+ *
+ * Set `NEXT_PUBLIC_API_URL=same-origin` when a reverse proxy (the LAN/tunnel
+ * proxy) serves `/api` and `/ws` next to the web app. This is the production
+ * path: no CORS, no mixed content, and the browser can use the microphone on an
+ * HTTPS tunnel.
  */
 
 import { readStoredString, STORAGE_KEYS } from "@/lib/storage";
@@ -56,6 +61,7 @@ export function getApiBase(): string {
   if (override?.trim()) return trimBase(override.trim());
 
   const fromEnv = process.env.NEXT_PUBLIC_API_URL?.trim();
+  if (fromEnv === "same-origin") return "";
   if (fromEnv) return trimBase(fromEnv);
 
   if (typeof window !== "undefined") {
@@ -72,6 +78,13 @@ export function apiUrl(path: string): string {
 export function getWsBase(): string {
   const fromEnv = process.env.NEXT_PUBLIC_WS_URL?.trim();
   if (fromEnv) return trimBase(fromEnv);
+  if (process.env.NEXT_PUBLIC_API_URL?.trim() === "same-origin") {
+    const protocol =
+      typeof window !== "undefined" && window.location.protocol === "https:" ? "wss" : "ws";
+    const host =
+      typeof window !== "undefined" ? window.location.host : "localhost:3000";
+    return `${protocol}://${host}`;
+  }
   return trimBase(getApiBase()).replace(/^http/i, "ws");
 }
 

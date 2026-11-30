@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/Button";
  * Registers /sw.js in production only and surfaces a "new version" chip when a
  * waiting service worker is detected. Registration failures never break the UI.
  */
+const RELOAD_GUARD_KEY = "saathi.sw.reload.guard";
+
 export function ServiceWorkerRegistrar(): React.JSX.Element | null {
   const [updateReady, setUpdateReady] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -34,6 +36,14 @@ export function ServiceWorkerRegistrar(): React.JSX.Element | null {
     let cancelled = false;
     const onControllerChange = (): void => {
       if (reloadingRef.current) return;
+      // A first-install `clients.claim()` also fires controllerchange. Guard the
+      // reload per tab so a flapping/updated worker can never reload-loop the UI.
+      try {
+        if (window.sessionStorage.getItem(RELOAD_GUARD_KEY) === "1") return;
+        window.sessionStorage.setItem(RELOAD_GUARD_KEY, "1");
+      } catch {
+        /* storage can be unavailable in private modes */
+      }
       reloadingRef.current = true;
       window.location.reload();
     };
@@ -74,6 +84,11 @@ export function ServiceWorkerRegistrar(): React.JSX.Element | null {
   }, []);
 
   const applyUpdate = useCallback(() => {
+    try {
+      window.sessionStorage.removeItem(RELOAD_GUARD_KEY);
+    } catch {
+      /* storage can be unavailable in private modes */
+    }
     const waiting = waitingRef.current;
     if (!waiting) {
       window.location.reload();

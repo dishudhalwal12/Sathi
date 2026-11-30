@@ -123,7 +123,7 @@ async def _speak(ws: WebSocket, tts: Any, text: str, turn_id: str) -> bool:
             "type": "audio_chunk",
             "turn_id": turn_id,
             "seq": 1,
-            "mime": "audio/wav",
+            "mime": rendered.mime,
             "final": True,
         },
     )

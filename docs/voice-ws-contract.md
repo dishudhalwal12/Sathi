@@ -4,7 +4,7 @@
 side is Person 1's `/ws/voice`.
 
 The browser is deliberately tolerant: missing ticket endpoint → direct URL, missing
-readiness flags → assume ready, WAV or raw PCM chunks both decode. The one thing it
+readiness flags → assume ready, WAV, MP3 or raw PCM chunks all decode. The one thing it
 cannot invent is the frame protocol below.
 
 ## 1. Ticket
@@ -55,7 +55,7 @@ The client keeps the transcript locally; a re-greeting shows up as a duplicate b
 | `{"type":"user_transcript","turn_id":"…","text":"…","lang":"hi\|en\|hi-en"}` | No `assistant_message` should precede this for a voice turn. |
 | `{"type":"assistant_delta","turn_id":"…","text":"…so far"}` | Cumulative text for the typing effect. |
 | `{"type":"assistant_message","turn_id":"…","text":"…","lang":"…"}` | Final text. |
-| `{"type":"audio_chunk","turn_id":"…","seq":1,"mime":"audio/pcm\|audio/wav","final":false}` **followed immediately by one binary frame** | The client pairs the JSON header with the next binary frame, FIFO. `seq` starts at 1 per turn. |
+| `{"type":"audio_chunk","turn_id":"…","seq":1,"mime":"audio/pcm\|audio/wav\|audio/mpeg","final":false}` **followed immediately by one binary frame** | The client pairs the JSON header with the next binary frame, FIFO. `seq` starts at 1 per turn. |
 | `{"type":"audio_end","turn_id":"…"}` | After the last binary frame for that turn. |
 | `{"type":"booking_confirmed","turn_id":"…","booking":{…}}` | Renders the booking card. `booking` matches `BookingConfirmation` in `lib/types.ts`. |
 | `{"type":"emergency","turn_id":"…","text":"…","dial":"108"}` | Renders the red 108 notice. |
@@ -65,11 +65,19 @@ The client keeps the transcript locally; a re-greeting shows up as a duplicate b
 
 - **Preferred:** raw PCM little-endian 16-bit mono 24 kHz, `mime:"audio/pcm"`. The player
   schedules chunks on one `AudioContext` for gapless sentences.
-- **Also accepted:** `audio/wav` (per-sentence header is fine; the player decodes it) and
-  any format `decodeAudioData` understands.
+- **Also accepted:** `audio/wav` (per-sentence header is fine; the player decodes it),
+  `audio/mpeg` (used by the Edge neural fallback), and any format `decodeAudioData`
+  understands.
 - Keep chunks ≤ ~180 characters / ≤ ~8 s. The first `audio_chunk` binary should arrive
   within ~3 s of the utterance ending — that is the TTFA the UI measures with `?debug=1`.
 - `audio_chunk` may carry optional `sample_rate` and `channels`; defaults are 24000 / 1.
+
+### Voice providers
+
+`TTS_ENGINE=auto` prefers **Sarvam Bulbul V4 Flash** (`SARVAM_API_KEY`), then
+**Microsoft Edge neural voices** (`en-IN-NeerjaNeural`, no key), then the bundled
+**Kokoro** ONNX model. Sarvam is the production choice for Indian English/Hinglish;
+Edge exists so a fresh checkout still has a natural voice without a key.
 
 ## 4. Health
 

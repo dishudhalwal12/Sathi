@@ -13,23 +13,27 @@ router = APIRouter(prefix="/tts", tags=["speech"])
 @router.post(
     "",
     response_class=Response,
-    summary="Synthesize speech as a WAV file",
+    summary="Synthesize speech with the selected voice provider",
     responses={
-        200: {"content": {"audio/wav": {}}, "description": "16-bit PCM WAV audio"},
+        200: {
+            "content": {"audio/wav": {}, "audio/mpeg": {}},
+            "description": "WAV or MP3 audio from the selected provider",
+        },
         422: {"description": "Unknown voice or empty text"},
         503: {"description": "The TTS model or runtime is unavailable"},
     },
 )
 async def synthesize(payload: TTSRequest, tts: TTSServiceDep) -> Response:
     result = await tts.synthesize(text=payload.text, voice=payload.voice, speed=payload.speed)
+    extension = "mp3" if result.mime == "audio/mpeg" else "wav"
     headers = {
-        "Content-Disposition": 'inline; filename="saathi-reply.wav"',
+        "Content-Disposition": f'inline; filename="saathi-reply.{extension}"',
         "Cache-Control": "no-store",
         "X-TTS-Voice": result.voice,
         "X-TTS-Sample-Rate": str(result.sample_rate),
         "X-TTS-Text-Truncated": "true" if result.truncated else "false",
     }
-    return Response(content=result.audio, media_type="audio/wav", headers=headers)
+    return Response(content=result.audio, media_type=result.mime, headers=headers)
 
 
 @router.get(

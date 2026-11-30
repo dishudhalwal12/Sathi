@@ -56,7 +56,13 @@ services:
       STT_MODEL: Systran/faster-whisper-small
       STT_DEVICE: cpu
       STT_COMPUTE_TYPE: int8
-      TTS_ENGINE: kokoro
+      TTS_ENGINE: ${TTS_ENGINE:-kokoro}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      SARVAM_BASE_URL: ${SARVAM_BASE_URL:-https://api.sarvam.ai}
+      SARVAM_MODEL: ${SARVAM_MODEL:-bulbul:v4-flash}
+      SARVAM_VOICE: ${SARVAM_VOICE:-simran_enhi_customer}
+      SARVAM_LANGUAGE: ${SARVAM_LANGUAGE:-auto}
+      EDGE_VOICE: ${EDGE_VOICE:-en-IN-NeerjaNeural}
       HF_HOME: /models/huggingface
       HF_HUB_CACHE: /models/huggingface/hub
       KOKORO_MODEL_DIR: /models/kokoro
@@ -84,9 +90,9 @@ services:
       context: .
       dockerfile: docker/Dockerfile.web
       args:
-        NEXT_PUBLIC_API_URL: http://localhost:8000
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
         NEXT_PUBLIC_USE_MOCKS: 'false'
-        NEXT_PUBLIC_APP_URL: http://localhost:3000
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
     container_name: saathi-web
     ports:
       - '3000:3000'

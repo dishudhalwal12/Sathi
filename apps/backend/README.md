@@ -40,7 +40,7 @@ Environment variables are read from the environment and from a repo-root `.env`
 | `OPENROUTER_API_KEY` | *(unset)* | LLM key. Unset ⇒ chat streams a canned demo reply. |
 | `LLM_MODEL` | `openai/gpt-4o-mini` | Any OpenRouter model id. |
 | `STT_MODEL` | `small` | faster-whisper model name or a local CTranslate2 directory. |
-| `TTS_ENGINE` | `kokoro` | Kokoro is the shipped engine (`veena` is optional/not installed). |
+| `TTS_ENGINE` | `auto` | `sarvam` (best Hinglish, key), `edge` (no-key Indian neural), `kokoro` (offline), `auto` picks the best available. |
 | `TTS_DEFAULT_VOICE` | `hf_alpha` | Default voice (`hf_*`/`hm_*` are Hindi). |
 | `DATABASE_URL` | SQLite in `.cache/saathi/` | Any async SQLAlchemy URL (asyncpg supported). |
 | `WARM_MODELS` | `true` | Warm models in background tasks without blocking startup. |
@@ -73,7 +73,7 @@ background warm-up tasks at startup.
 | `POST` | `/chat` | Stream a reply as SSE. |
 | `WS` | `/ws/chat` | Same events over a WebSocket. |
 | `POST` | `/stt` | Multipart `audio` → transcript + segments. |
-| `POST` | `/tts` | `{"text","voice?","speed?"}` → `audio/wav`. |
+| `POST` | `/tts` | `{"text","voice?","speed?"}` → `audio/wav` or `audio/mpeg`. |
 | `GET` | `/tts/voices` | Voice catalog. |
 
 ### curl examples
@@ -190,6 +190,7 @@ apps/backend/
 | Symptom | Fix |
 | --- | --- |
 | `/api/stt` → 503 "model … not found locally" | Download `Systran/faster-whisper-<STT_MODEL>` into `.models/huggingface/hub` (dev-env sets `HF_HOME`). |
-| `/api/tts` → 503 "model files are missing" | Put `kokoro-v1.0.int8.onnx` + `voices-v1.0.bin` in `.models/kokoro/`, or set `KOKORO_MODEL_DIR`. |
+| `/api/tts` → 503 "model files are missing" | Set `TTS_ENGINE=auto` (Edge/Sarvam) or put the Kokoro files in `.models/kokoro/`. |
 | Chat always returns demo replies | Set `OPENROUTER_API_KEY` (and optionally `LLM_MODEL`) in the repo-root `.env`. |
 | `models_ready` false right after boot | Models are warmed in the background; re-check `/api/health` after a few seconds. |
+| Download stalls at a few MB with no output | A killed run left `.models/huggingface/hub/.locks` behind; `scripts/download_models.py` clears it on start (delete it manually if you interrupted a run mid-download). |

@@ -144,12 +144,27 @@ class Settings(BaseSettings):
     stt_cpu_threads: int = Field(default=0, ge=0)
     stt_max_audio_mb: int = Field(default=25, ge=1, le=100)
 
-    # --- Text-to-speech (Kokoro ONNX) --------------------------------------
-    tts_engine: Literal["kokoro", "veena"] = "kokoro"
+    # --- Text-to-speech ----------------------------------------------------
+    #: ``auto`` picks Sarvam when a key is present, then Edge, then Kokoro.
+    tts_engine: Literal["kokoro", "sarvam", "edge", "auto", "veena"] = "kokoro"
     kokoro_model_dir: str | None = None
     kokoro_model_path: str | None = None
     kokoro_voices_path: str | None = None
     tts_default_voice: str = "hf_alpha"
+
+    # Sarvam Bulbul V4 Flash: the strongest Indian-English / Hinglish voice
+    # available, with sub-250 ms time-to-first-audio on their streaming stack.
+    sarvam_api_key: str | None = None
+    sarvam_base_url: str = "https://api.sarvam.ai"
+    sarvam_model: str = "bulbul:v4-flash"
+    sarvam_voice: str = "simran_enhi_customer"
+    sarvam_language: str = "auto"
+    sarvam_timeout_seconds: float = Field(default=30.0, ge=5.0, le=120.0)
+
+    # Microsoft Edge neural voices: a no-key, much more natural fallback than
+    # the bundled Kokoro voice for Indian English and Hindi.
+    edge_voice: str = "en-IN-NeerjaNeural"
+    edge_rate: str = "+0%"
     tts_default_speed: float = Field(default=1.0, ge=0.5, le=2.0)
     tts_min_speed: float = Field(default=0.5, gt=0.0, le=1.0)
     tts_max_speed: float = Field(default=2.0, ge=1.0, le=4.0)
@@ -157,7 +172,9 @@ class Settings(BaseSettings):
     tts_sample_rate: int = Field(default=24000, ge=8000, le=48000)
 
     # --- Validators ---------------------------------------------------------
-    @field_validator("openrouter_api_key", "opencode_api_key", mode="before")
+    @field_validator(
+        "openrouter_api_key", "opencode_api_key", "sarvam_api_key", mode="before"
+    )
     @classmethod
     def _blank_key_to_none(cls, value: object) -> object:
         if isinstance(value, str):
@@ -273,6 +290,22 @@ class Settings(BaseSettings):
             return Path(cache)
         home = os.environ.get("HF_HOME")
         return Path(home) / "hub" if home else DEFAULT_HF_HOME / "hub"
+
+    @property
+    def resolved_tts_engine(self) -> Literal["kokoro", "sarvam", "edge"]:
+        """Resolve ``auto`` to the best provider this machine can actually run."""
+        if self.tts_engine == "sarvam":
+            return "sarvam"
+        if self.tts_engine == "edge":
+            return "edge"
+        if self.tts_engine == "auto":
+            if self.sarvam_api_key:
+                return "sarvam"
+            import importlib.util
+
+            if importlib.util.find_spec("edge_tts") is not None:
+                return "edge"
+        return "kokoro"
 
     @property
     def kokoro_model_file(self) -> Path:

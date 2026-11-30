@@ -26,7 +26,7 @@ async def app_config(
 ) -> AppConfigResponse:
     return AppConfigResponse(
         app_name=settings.app_name,
-        tts_engine=settings.tts_engine,
+        tts_engine=tts.engine_name,
         voices=await tts.get_voices(),
         stt_model=stt.model_label,
         llm_model=settings.llm_model,
