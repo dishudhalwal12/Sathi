@@ -6,7 +6,8 @@
 #   docker build -t saathi-api apps/backend
 #
 # Model weights ARE baked in at build time so a judge can boot the image with
-# no network and no API keys. The download is cached by Docker layer caching.
+# no network and no API keys. The download is cached by Docker layer caching;
+# pip uses a BuildKit cache mount so retries do not reinstall the wheel stack.
 #   docker build -t saathi-api apps/backend
 #   docker run --rm -p 8000:8000 saathi-api
 # ---------------------------------------------------------------------------
@@ -14,7 +15,6 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
     HF_HOME=/models/huggingface \
     HF_HUB_CACHE=/models/huggingface/hub \
     KOKORO_MODEL_DIR=/models/kokoro \
@@ -30,15 +30,27 @@ RUN apt-get update \
 
 WORKDIR /app
 
+# The cache mount lives outside the image, so it speeds up rebuilds without
+# adding hundreds of MB to the final layers.
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    pip install -r requirements.txt
 
 COPY scripts/download_models.py ./scripts/download_models.py
 
 # Bake Whisper + Kokoro before copying app code, so code changes do not
-# invalidate the 200-second model download layer.
-RUN python scripts/download_models.py --whisper "$WHISPER_MODEL" \
-    && useradd --create-home --uid 10001 saathi \
+# invalidate the 200-second model download layer. Three attempts absorb a flaky
+# CDN; the script itself clears stale Hugging Face locks before it starts.
+RUN set -eu; \
+    ok=0; \
+    for attempt in 1 2 3; do \
+        if python scripts/download_models.py --whisper "$WHISPER_MODEL"; then ok=1; break; fi; \
+        echo "model download attempt $attempt failed; retrying in $((attempt * 5))s…" >&2; \
+        sleep $((attempt * 5)); \
+    done; \
+    if [ "$ok" -ne 1 ]; then echo "FATAL: model weights could not be downloaded" >&2; exit 1; fi
+
+RUN useradd --create-home --uid 10001 saathi \
     && mkdir -p /data \
     && chown -R saathi:saathi /data /models
 

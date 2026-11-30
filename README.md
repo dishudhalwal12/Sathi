@@ -175,6 +175,7 @@ curl -s -X POST http://localhost:8000/api/tts \
 | Script | What it does |
 | --- | --- |
 | `./scripts/setup.sh` | Install toolchain + Python/Node deps + models (all local) |
+| `./scripts/up.sh` | One-click Docker demo (`up.ps1` / `up.cmd` on Windows) |
 | `./scripts/dev.sh` | Run API + PWA together (`--api-only`, `--web-only`) |
 | `./scripts/check.sh` | Backend lint/compile/tests + web typecheck/build |
 | `./scripts/models.sh` | Download/verify model weights into `.models/` |
@@ -182,18 +183,48 @@ curl -s -X POST http://localhost:8000/api/tts \
 | `./scripts/clean.sh` | Reclaim space (`--build`, `--deps`, `--models`, `--all`) |
 | `./scripts/login.sh` | GitHub auth with credentials inside `.cache/gh` |
 
-## Docker
+## One-click demo (Docker)
 
-Docker is **not required** for local development, and this machine does not have it
-installed. If you have Docker Desktop / OrbStack:
+The only prerequisite is [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+(any OS). No Python, no Node, no `.env`, no API keys — the API image bakes Whisper
+and Kokoro, the database schema is applied automatically, and the receptionist
+still books when no LLM key is present.
+
+| OS | Do this |
+| --- | --- |
+| **Windows** | Double-click `scripts\up.cmd` — or run `.\scripts\up.ps1` |
+| **macOS / Linux** | `./scripts/up.sh` |
+
+What the launcher does, in order:
+
+1. Checks Docker Desktop is installed and running, with Compose v2.
+2. Picks free ports (reusing 3000/8000 when they are free) so an existing dev
+   server or local Postgres cannot break the start.
+3. Builds the two images — the first run downloads the model weights once,
+   every later run is cached.
+4. Starts `db` → schema/seed (`migrate`) → `api` → `web`, and waits until
+   `/api/health` reports `clinic_ready`, `stt_ready` and `tts_ready`.
+5. Opens **http://localhost:3000**.
 
 ```bash
-docker compose up --build          # API :8000 + web :3000
-docker compose down --rmi all -v   # removes images, containers, volumes, networks
+./scripts/up.sh --no-build   # skip the build on later runs
+./scripts/up.sh --fresh      # reset the database volume and reseed
+./scripts/up.sh --down       # stop everything
+docker compose logs -f       # follow logs
 ```
 
-> Docker images live in Docker's own VM disk, not inside this folder. After
-> `down --rmi all -v` run `docker system prune -af --volumes` for a full reclaim.
+Under the hood it is still plain Compose, so `docker compose up -d --build` also
+works. Ports are configurable (`API_PORT=8001 WEB_PORT=3001 ./scripts/up.sh`);
+the database port is intentionally **not** published — use
+`docker compose exec db psql -U saathi -d saathi`.
+
+Each start refreshes the demo cohort (`SAATHI-9001…9005` and their bookings) so
+the doctor dashboard and token queue always look alive; set `SEED_DEMO=false` to
+keep the database exactly as it is.
+
+> Docker images live in Docker's own VM disk, not inside this folder. After a
+> full reset (`docker compose down -v --rmi all`) run
+> `docker system prune -af --volumes` to reclaim the space.
 
 ## Contributing
 

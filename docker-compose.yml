@@ -1,47 +1,78 @@
 # ---------------------------------------------------------------------------
-# Saathi — full clinic stack in Docker.
+# Saathi — one-command clinic stack.
 #
-#   docker compose up --build        # db + api + web, zero keys required
-#   docker compose down -v --rmi all # stop and remove the database volume
+#   docker compose up -d --build --wait     # db + schema/seed + api + web
 #
-# The API image bakes Whisper small int8 + Kokoro int8 (~600 MB) so a judge can
-# boot with no network and no API keys. The deterministic receptionist handles
-# bookings when no LLM key is present; add OPENCODE_API_KEY to use the real LLM.
+# Zero configuration: no .env, no API keys, no host tools. The api image bakes
+# Whisper small int8 + Kokoro int8 (~600 MB) so a judge can boot with no network
+# after the first build, and the deterministic receptionist books even when no
+# LLM key is present.
+#
+# Ports are overridable (API_PORT / WEB_PORT) and NOT published for the
+# database — a local Postgres on :5432 is the most common laptop conflict.
+# Use `docker compose exec db psql -U saathi -d saathi` instead.
+#
+# Windows/macOS one-click launchers: scripts/up.cmd (double-click),
+# scripts/up.ps1, scripts/up.sh — they pick free ports and wait for health.
 # ---------------------------------------------------------------------------
+name: saathi
+
 services:
   db:
     image: postgres:16-alpine
-    container_name: saathi-db
     environment:
       POSTGRES_USER: saathi
       POSTGRES_PASSWORD: saathi
       POSTGRES_DB: saathi
-    ports:
-      - '5432:5432'
     volumes:
       - saathi_db:/var/lib/postgresql/data
-      - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
-      - ./database/seed_demo.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U saathi -d saathi']
-      interval: 5s
+      interval: 3s
       timeout: 5s
-      retries: 20
+      retries: 30
     restart: unless-stopped
     init: true
+
+  # Applies the clinic schema (and the demo cohort) on every boot. init.sql and
+  # seed_demo.sql are idempotent, which fixes the classic "init.sql only runs on
+  # an empty volume" trap that left existing volumes with a missing schema.
+  migrate:
+    image: postgres:16-alpine
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: saathi
+      SEED_DEMO: ${SEED_DEMO:-true}
+    volumes:
+      - ./database:/sql:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        echo "applying clinic schema…"
+        psql -v ON_ERROR_STOP=1 -h db -U saathi -d saathi -f /sql/init.sql
+        if [ "$${SEED_DEMO}" = "true" ]; then
+          echo "refreshing demo cohort…"
+          psql -v ON_ERROR_STOP=1 -h db -U saathi -d saathi -f /sql/seed_demo.sql
+        fi
+        echo "database ready."
+    restart: 'no'
 
   api:
     build:
       context: ./apps/backend
       dockerfile: Dockerfile
-    container_name: saathi-api
+    image: saathi-api:local
     ports:
-      - '8000:8000'
+      - '${API_PORT:-8000}:8000'
     environment:
       DATABASE_URL: postgresql+asyncpg://saathi:saathi@db:5432/saathi
       API_HOST: 0.0.0.0
       API_PORT: '8000'
-      CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      CORS_ORIGINS: http://localhost:${WEB_PORT:-3000},http://127.0.0.1:${WEB_PORT:-3000},http://localhost:${API_PORT:-8000},http://127.0.0.1:${API_PORT:-8000}
       DEMO_MODE: 'true'
       ENABLE_DEMO_LOGIN: 'true'
       # Real LLM is optional. With no key the deterministic agent still books.
@@ -62,26 +93,28 @@ services:
       SARVAM_MODEL: ${SARVAM_MODEL:-bulbul:v4-flash}
       SARVAM_VOICE: ${SARVAM_VOICE:-simran_enhi_customer}
       SARVAM_LANGUAGE: ${SARVAM_LANGUAGE:-auto}
-      EDGE_VOICE: ${EDGE_VOICE:-en-IN-NeerjaNeural}
+      EDGE_VOICE: ${EDGE_VOICE:-en-IN-NeerjaExpressiveNeural}
       HF_HOME: /models/huggingface
       HF_HUB_CACHE: /models/huggingface/hub
       KOKORO_MODEL_DIR: /models/kokoro
-      WARM_MODELS: 'true'
+      WARM_MODELS: ${WARM_MODELS:-true}
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test:
         [
           'CMD',
           'python',
           '-c',
-          "import json,urllib.request;d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/health'));assert d['status']=='ok' and d['database']['clinic_ready']",
+          "import json,urllib.request;d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=4));assert d['status']=='ok' and d['database']['clinic_ready']",
         ]
-      interval: 10s
+      interval: 5s
       timeout: 5s
-      retries: 30
-      start_period: 90s
+      retries: 60
+      start_period: 30s
     restart: unless-stopped
     init: true
 
@@ -90,14 +123,16 @@ services:
       context: .
       dockerfile: docker/Dockerfile.web
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+        # Baked into the browser bundle: always tracks the published ports, so a
+        # stale .env can never point the browser at the wrong API.
+        NEXT_PUBLIC_API_URL: http://localhost:${API_PORT:-8000}
         NEXT_PUBLIC_USE_MOCKS: 'false'
-        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
-    container_name: saathi-web
+        NEXT_PUBLIC_APP_URL: http://localhost:${WEB_PORT:-3000}
+    image: saathi-web:local
     ports:
-      - '3000:3000'
+      - '${WEB_PORT:-3000}:3000'
     environment:
-      NEXT_PUBLIC_API_URL: http://localhost:8000
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:${API_PORT:-8000}}
       NEXT_PUBLIC_USE_MOCKS: 'false'
     depends_on:
       api:
@@ -110,10 +145,10 @@ services:
           '-e',
           "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
         ]
-      interval: 15s
+      interval: 10s
       timeout: 5s
-      retries: 10
-      start_period: 30s
+      retries: 12
+      start_period: 20s
     restart: unless-stopped
     init: true
 

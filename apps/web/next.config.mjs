@@ -1,5 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Docker image copies `.next/standalone`, so it ships only the server and the
+  // modules it actually imports instead of the whole node_modules tree.
+  output: "standalone",
   reactStrictMode: true,
   poweredByHeader: false,
   async headers() {
