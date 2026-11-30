@@ -5,13 +5,10 @@
 # Build from this directory:
 #   docker build -t saathi-api apps/backend
 #
-# Model weights are NOT baked into the image (they are large and gitignored).
-# Mount the workspace .models folder at runtime:
-#   docker run --rm -p 8000:8000 \
-#     -v "$PWD/.models/huggingface:/models/huggingface:ro" \
-#     -v "$PWD/.models/kokoro:/models/kokoro:ro" \
-#     -e OPENROUTER_API_KEY=... \
-#     saathi-api
+# Model weights ARE baked in at build time so a judge can boot the image with
+# no network and no API keys. The download is cached by Docker layer caching.
+#   docker build -t saathi-api apps/backend
+#   docker run --rm -p 8000:8000 saathi-api
 # ---------------------------------------------------------------------------
 FROM python:3.12-slim
 
@@ -21,7 +18,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     HF_HOME=/models/huggingface \
     HF_HUB_CACHE=/models/huggingface/hub \
     KOKORO_MODEL_DIR=/models/kokoro \
-    DATABASE_URL=sqlite+aiosqlite:////data/saathi.db
+    DATABASE_URL=sqlite+aiosqlite:////data/saathi.db \
+    STT_MODEL=Systran/faster-whisper-small
+
+ARG WHISPER_MODEL=Systran/faster-whisper-small
 
 # libgomp is required by the onnxruntime / CTranslate2 wheels.
 RUN apt-get update \
@@ -33,13 +33,17 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
+COPY scripts/download_models.py ./scripts/download_models.py
+
+# Bake Whisper + Kokoro before copying app code, so code changes do not
+# invalidate the 200-second model download layer.
+RUN python scripts/download_models.py --whisper "$WHISPER_MODEL" \
+    && useradd --create-home --uid 10001 saathi \
+    && mkdir -p /data \
+    && chown -R saathi:saathi /data /models
+
 COPY app ./app
 COPY run.py ./
-
-# SQLite lives on a writable volume; the process runs as a non-root user.
-RUN useradd --create-home --uid 10001 saathi \
-    && mkdir -p /data \
-    && chown saathi:saathi /data
 USER saathi
 
 EXPOSE 8000

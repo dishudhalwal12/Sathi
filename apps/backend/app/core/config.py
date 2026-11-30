@@ -21,7 +21,9 @@ from app import __version__
 # apps/backend/app/core/config.py -> app -> apps/backend -> repository root
 APP_DIR = Path(__file__).resolve().parents[1]
 BACKEND_DIR = APP_DIR.parent
-REPO_ROOT = BACKEND_DIR.parents[1]
+# Repo layout is apps/backend/app/... locally, but the Docker image flattens the
+# backend to /app. Never assume a grandparent exists.
+REPO_ROOT = BACKEND_DIR.parents[1] if len(BACKEND_DIR.parents) > 1 else BACKEND_DIR
 
 DEFAULT_DATA_DIR = REPO_ROOT / ".cache" / "saathi"
 DEFAULT_HF_HOME = REPO_ROOT / ".models" / "huggingface"
