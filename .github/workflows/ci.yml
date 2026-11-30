@@ -78,3 +78,32 @@ jobs:
 
       - name: Test
         run: python -m pytest -q
+
+  windows-launcher:
+    # up.ps1 runs under Windows PowerShell 5.1 on a judge's laptop. That engine
+    # reads .ps1 files as ANSI, so a single UTF-8 character (em dash, arrow)
+    # is enough to break the parse. Catch it here instead of on their machine.
+    name: Windows launcher - ASCII & PowerShell 5.1 parse
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check encoding and parse
+        shell: powershell
+        run: |
+          $path = Join-Path $PWD 'scripts/up.ps1'
+          $bytes = [IO.File]::ReadAllBytes($path)
+          $high = @($bytes | Where-Object { $_ -gt 127 })
+          if ($high.Count -gt 0) {
+            throw "scripts/up.ps1 contains $($high.Count) non-ASCII byte(s); Windows PowerShell 5.1 will not parse it."
+          }
+
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Host "line $($_.Extent.StartLineNumber): $($_.Message)" }
+            throw "up.ps1 has $($errors.Count) parse error(s)"
+          }
+          Write-Host "up.ps1 is pure ASCII and parses on PowerShell $($PSVersionTable.PSVersion)"

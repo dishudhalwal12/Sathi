@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# Saathi — one-click Docker setup (Windows).
+# Saathi - one-click Docker setup (Windows).
 #
 #   .\scripts\up.ps1              # pull the API image, build web, start, open
 #   .\scripts\up.ps1 -Rebuild     # force a local build of both images
@@ -7,7 +7,7 @@
 #   .\scripts\up.ps1 -Fresh       # wipe the database volume first
 #   .\scripts\up.ps1 -Down        # stop the stack
 #
-# Double-click scripts\up.cmd (or START-WINDOWS.cmd in the repo root) — same
+# Double-click scripts\up.cmd (or START-WINDOWS.cmd in the repo root) - same
 # thing without PowerShell policy prompts.
 #
 # Nothing else is needed: no .env, no API keys, no Python/Node, no WSL setup
@@ -47,7 +47,7 @@ function Fail($message) {
     exit 1
 }
 
-# ── 1. Docker CLI ───────────────────────────────────────────────────────────
+# -- 1. Docker CLI -----------------------------------------------------------
 $docker = Get-Command docker.exe -ErrorAction SilentlyContinue
 if (-not $docker) {
     $candidates = @(
@@ -65,21 +65,21 @@ if (-not $docker) {
 if (-not $docker) {
     $desktop = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
     if (-not (Test-Path $desktop)) {
-        Warn "Docker Desktop is not installed. Opening the download page…"
+        Warn "Docker Desktop is not installed. Opening the download page..."
         Start-Process 'https://www.docker.com/products/docker-desktop/' -ErrorAction SilentlyContinue
         Fail "Install Docker Desktop (pick the WSL 2 backend), restart Windows if it asks, then double-click START-WINDOWS.cmd again."
     }
     Fail "Docker's CLI was not found even though Docker Desktop is installed. Open Docker Desktop once, then re-run."
 }
 
-# ── 2. Docker engine: start Docker Desktop automatically ───────────────────
+# -- 2. Docker engine: start Docker Desktop automatically -------------------
 function Test-Engine {
     & docker info 2>$null | Out-Null
     return ($LASTEXITCODE -eq 0)
 }
 
 if ($Down) {
-    if (-not (Test-Engine)) { Fail "Docker Desktop is not running — nothing to stop." }
+    if (-not (Test-Engine)) { Fail "Docker Desktop is not running - nothing to stop." }
     Info "stopping the Saathi stack"
     & docker compose down --remove-orphans --timeout 10 2>$null | Out-Null
     Ok "stopped (the database volume is kept; use -Fresh next run to reset it)"
@@ -92,7 +92,7 @@ if (-not (Test-Engine)) {
     if (-not (Test-Path $desktop)) {
         Fail "Docker Desktop is installed but its app was not found at $desktop. Reinstall Docker Desktop."
     }
-    Info "Docker Desktop is not running — starting it for you (this can take a minute)"
+    Info "Docker Desktop is not running - starting it for you (this can take a minute)"
     Start-Process $desktop -ErrorAction SilentlyContinue
 
     $waited = 0
@@ -112,15 +112,15 @@ if (-not (Test-Engine)) {
 
 & docker compose version 2>$null | Out-Null
 if ($LASTEXITCODE -ne 0) {
-    Fail "Docker Compose v2 is missing. It ships with Docker Desktop — update Docker Desktop and retry."
+    Fail "Docker Compose v2 is missing. It ships with Docker Desktop - update Docker Desktop and retry."
 }
 
 $osType = (& docker info --format '{{.OSType}}' 2>$null)
 if ($osType -and $osType.Trim() -ne 'linux') {
-    Fail "Docker Desktop is in Windows-containers mode. Right-click the Docker tray icon → 'Switch to Linux containers', then retry."
+    Fail "Docker Desktop is in Windows-containers mode. Right-click the Docker tray icon -> 'Switch to Linux containers', then retry."
 }
 
-# ── 3. Ports: never fight a foreign process (dev server, local Postgres) ───
+# -- 3. Ports: never fight a foreign process (dev server, local Postgres) ---
 function Test-PortBusy([int]$Port) {
     $client = New-Object System.Net.Sockets.TcpClient
     try {
@@ -140,7 +140,7 @@ function Get-FreePort([int]$Preferred, [string]$Label) {
     while (Test-PortBusy $port) {
         Warn "port $port is in use by another program ($Label); trying $($port + 1)"
         $port = $port + 1
-        if ($port -gt 65000) { Fail "no free port left — stop something and re-run" }
+        if ($port -gt 65000) { Fail "no free port left - stop something and re-run" }
     }
     return $port
 }
@@ -167,7 +167,7 @@ $env:WEB_PORT = "$webPort"
 $env:NEXT_PUBLIC_API_URL = "http://localhost:$apiPort"
 $env:NEXT_PUBLIC_APP_URL = "http://localhost:$webPort"
 
-# ── 4. Images ──────────────────────────────────────────────────────────────
+# -- 4. Images --------------------------------------------------------------
 $apiImage = $env:SAATHI_API_IMAGE
 if (-not $apiImage) { $apiImage = 'ghcr.io/dishudhalwal12/saathi-api:latest' }
 $env:SAATHI_API_IMAGE = $apiImage
@@ -179,12 +179,12 @@ function Test-ApiImage {
 
 $pulled = $false
 if (-not $NoPull -and -not $Rebuild -and -not $NoBuild) {
-    Info "pulling the prebuilt API image (fast path — ~2 GB, no local build)"
+    Info "pulling the prebuilt API image (fast path - ~2 GB, no local build)"
     & docker pull --quiet $apiImage
     if ($LASTEXITCODE -eq 0 -and (Test-ApiImage)) {
         $pulled = $true
     } else {
-        Warn "could not pull $apiImage — falling back to a local build"
+        Warn "could not pull $apiImage - falling back to a local build"
     }
 }
 
@@ -193,7 +193,7 @@ if (-not $NoPull -and -not $Rebuild -and -not $NoBuild) {
 if ($pulled -and $env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
     $imgArch = (& docker image inspect -f '{{.Architecture}}' $apiImage 2>$null | Select-Object -First 1)
     if ($imgArch -and $imgArch.Trim() -eq 'amd64') {
-        Warn "pulled image is amd64 on an ARM64 PC — building locally instead"
+        Warn "pulled image is amd64 on an ARM64 PC - building locally instead"
         & docker rmi -f $apiImage 2>$null | Out-Null
     }
 }
@@ -202,7 +202,7 @@ if ($NoBuild -and -not (Test-ApiImage)) {
     Fail "no local API image and -NoBuild was given. Re-run without -NoBuild."
 }
 
-Info "building the web image (Next.js, no model downloads)…"
+Info "building the web image (Next.js, no model downloads)..."
 & docker compose build web
 if ($LASTEXITCODE -ne 0) {
     & docker compose logs --no-color --tail=60
@@ -210,11 +210,11 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 if ($Rebuild) {
-    Info "building both images locally (-Rebuild) — the API image bakes ~600 MB of speech models, expect 10-20 min on a fresh machine"
+    Info "building both images locally (-Rebuild) - the API image bakes ~600 MB of speech models, expect 10-20 min on a fresh machine"
     & docker compose build
     if ($LASTEXITCODE -ne 0) {
         & docker compose logs --no-color --tail=60
-        Fail "the local build failed — the log above says why"
+        Fail "the local build failed - the log above says why"
     }
 } elseif (-not (Test-ApiImage)) {
     Info "building the API image locally (first run: pip + ~600 MB of Whisper/Kokoro weights; 10-20 min)"
@@ -224,14 +224,14 @@ if ($Rebuild) {
     }
 }
 
-# ── 5. Start ───────────────────────────────────────────────────────────────
+# -- 5. Start ---------------------------------------------------------------
 Info "starting the stack"
 & docker compose up -d --no-build --remove-orphans
 if ($LASTEXITCODE -ne 0) {
     Start-Sleep -Seconds 1
     & docker compose ps
     & docker compose logs --no-color --tail=80
-    Fail "docker compose up failed — the log above says why"
+    Fail "docker compose up failed - the log above says why"
 }
 
 function Test-Url([string]$Url) {
@@ -249,24 +249,24 @@ function Test-Url([string]$Url) {
     }
 }
 
-Info "waiting for the API to become healthy (models warm once)…"
+Info "waiting for the API to become healthy (models warm once)..."
 $deadline = (Get-Date).AddSeconds(600)
 while (-not (Test-Url "http://localhost:$apiPort/api/health")) {
     if ((Get-Date) -gt $deadline) {
         & docker compose ps
         & docker compose logs --no-color --tail=80
-        Fail "the API did not become healthy within 10 minutes — logs above"
+        Fail "the API did not become healthy within 10 minutes - logs above"
     }
     Start-Sleep -Seconds 2
 }
 
-Info "waiting for the web app…"
+Info "waiting for the web app..."
 $deadline = (Get-Date).AddSeconds(180)
 while (-not (Test-Url "http://localhost:$webPort/")) {
     if ((Get-Date) -gt $deadline) {
         & docker compose ps
         & docker compose logs --no-color --tail=80
-        Fail "the web app did not answer within 3 minutes — logs above"
+        Fail "the web app did not answer within 3 minutes - logs above"
     }
     Start-Sleep -Seconds 2
 }
@@ -278,7 +278,7 @@ try {
     if (-not $health.stt_ready) { Warn "speech-to-text is not ready yet (models still warming?)" }
     if (-not $health.tts_ready) { Warn "text-to-speech is not ready yet (models still warming?)" }
 } catch {
-    Warn "could not read /api/health — the stack is up, so check the logs if something looks off"
+    Warn "could not read /api/health - the stack is up, so check the logs if something looks off"
 }
 
 Ok "Saathi is running"
