@@ -94,7 +94,7 @@ export function DoctorSidebar({
 
       <div className="space-y-1 border-t border-line p-3">
         <Link
-          href="/"
+          href="/patient"
           className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium text-ink-secondary transition-colors hover:bg-surface hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
         >
           <ArrowLeft className="size-4" strokeWidth={1.6} aria-hidden="true" />

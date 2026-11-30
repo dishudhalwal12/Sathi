@@ -39,7 +39,7 @@ export default function OfflinePage(): React.JSX.Element {
           {online ? "Reload Saathi" : "Try again"}
         </button>
         <Link
-          href="/"
+          href="/patient"
           className={buttonStyles({ variant: "outline", size: "lg", className: "w-full" })}
         >
           Go to the voice reception

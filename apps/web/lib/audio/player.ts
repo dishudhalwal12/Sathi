@@ -22,9 +22,31 @@ export class VoiceAudioPlayer {
   private closing = false;
   /** Bumped by clear()/close() so an in-flight decode cannot play after barge-in. */
   private generation = 0;
+  private pendingDecodes = 0;
+  private readonly drainWaiters = new Set<() => void>();
 
   get isMuted(): boolean {
     return this.muted;
+  }
+
+  /** True while decoded or still-decoding audio is queued. */
+  isPlaying(): boolean {
+    return this.pendingDecodes > 0 || this.sources.size > 0;
+  }
+
+  /** Resolves once the last scheduled chunk has finished playing. */
+  whenDrained(): Promise<void> {
+    if (!this.isPlaying()) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      this.drainWaiters.add(resolve);
+    });
+  }
+
+  private settleIfDrained(): void {
+    if (this.isPlaying()) return;
+    const waiters = [...this.drainWaiters];
+    this.drainWaiters.clear();
+    for (const resolve of waiters) resolve();
   }
 
   setMuted(next: boolean): void {
@@ -42,29 +64,36 @@ export class VoiceAudioPlayer {
   async enqueue(chunk: VoiceAudioChunk): Promise<void> {
     if (this.muted || this.closing) return;
 
-    const generation = this.generation;
-    const context = await this.ensureContext();
-    if (context.state === "suspended") await context.resume().catch(() => undefined);
-    if (this.muted || this.closing) return;
+    this.pendingDecodes += 1;
+    try {
+      const generation = this.generation;
+      const context = await this.ensureContext();
+      if (context.state === "suspended") await context.resume().catch(() => undefined);
+      if (this.muted || this.closing) return;
 
-    const buffer =
-      chunk.mime === "audio/pcm"
-        ? this.pcmToBuffer(context, chunk)
-        : await context.decodeAudioData(chunk.data.slice(0));
+      const buffer =
+        chunk.mime === "audio/pcm"
+          ? this.pcmToBuffer(context, chunk)
+          : await context.decodeAudioData(chunk.data.slice(0));
 
-    if (this.muted || this.closing || generation !== this.generation) return;
+      if (this.muted || this.closing || generation !== this.generation) return;
 
-    const source = context.createBufferSource();
-    source.buffer = buffer;
-    source.connect(this.gain ?? context.destination);
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(this.gain ?? context.destination);
 
-    const startAt = Math.max(context.currentTime + 0.03, this.nextStartAt);
-    source.start(startAt);
-    this.nextStartAt = startAt + buffer.duration;
-    this.sources.add(source);
-    source.onended = () => {
-      this.sources.delete(source);
-    };
+      const startAt = Math.max(context.currentTime + 0.03, this.nextStartAt);
+      source.start(startAt);
+      this.nextStartAt = startAt + buffer.duration;
+      this.sources.add(source);
+      source.onended = () => {
+        this.sources.delete(source);
+        this.settleIfDrained();
+      };
+    } finally {
+      this.pendingDecodes -= 1;
+      this.settleIfDrained();
+    }
   }
 
   /** Barge-in / mute: stop everything already scheduled. */
@@ -80,6 +109,7 @@ export class VoiceAudioPlayer {
     }
     this.sources.clear();
     this.nextStartAt = 0;
+    this.settleIfDrained();
   }
 
   close(): void {

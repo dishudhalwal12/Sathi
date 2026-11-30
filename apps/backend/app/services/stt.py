@@ -182,8 +182,15 @@ class STTService:
         *,
         filename: str | None = None,
         content_type: str | None = None,
+        low_latency: bool = False,
     ) -> STTResponse:
-        """Transcribe raw audio bytes with VAD filtering."""
+        """Transcribe raw audio bytes with VAD filtering.
+
+        ``low_latency`` is used by the live voice socket: the client has already
+        endpointed the utterance, so the Silero pass and beam search only add
+        delay. Greedy decoding is ~2x faster for short conversational turns and
+        is accurate enough for clinic vocabulary.
+        """
         if not audio:
             raise AudioDecodeError("The uploaded audio file is empty.")
         if not _looks_like_audio(filename, content_type):
@@ -194,7 +201,7 @@ class STTService:
 
         model = await self._ensure_model()
         try:
-            return await asyncio.to_thread(self._run, model, audio)
+            return await asyncio.to_thread(self._run, model, audio, low_latency)
         except AudioDecodeError:
             raise
         except Exception as exc:
@@ -204,17 +211,18 @@ class STTService:
                 f"unsupported format. Please try a {_SUPPORTED_HINTS} file."
             ) from exc
 
-    def _run(self, model: Any, audio: bytes) -> STTResponse:
+    def _run(self, model: Any, audio: bytes, low_latency: bool = False) -> STTResponse:
         buffer = io.BytesIO(audio)
         buffer.name = "audio"
 
         try:
             segments_iter, info = model.transcribe(
                 buffer,
-                beam_size=self._settings.stt_beam_size,
-                vad_filter=True,
+                beam_size=1 if low_latency else self._settings.stt_beam_size,
+                vad_filter=not low_latency,
                 vad_parameters={"min_silence_duration_ms": 500},
                 condition_on_previous_text=False,
+                without_timestamps=low_latency,
             )
             segments = [
                 STTSegment(

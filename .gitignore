@@ -67,3 +67,6 @@ stats.html
 
 # pytest basetemp artefacts
 apps/backend/pytest-of-*/
+
+# Local scratch copies of scraped landing-page assets
+landing-page/

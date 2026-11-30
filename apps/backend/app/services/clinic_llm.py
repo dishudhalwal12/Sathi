@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from collections.abc import AsyncIterator
 from typing import Any
 
 from openai import AsyncOpenAI
@@ -186,17 +187,47 @@ class ClinicLLMService:
         history: list[dict[str, Any]],
         context: dict[str, Any] | None = None,
     ) -> AgentReply:
+        """Return the complete reply (text callers)."""
+        reply: AgentReply | None = None
+        async for event in self.stream_reply(session, patient, text, lang, history, context):
+            if event["type"] == "final":
+                reply = event["reply"]
+        if reply is None:  # pragma: no cover - stream_reply always ends with final
+            return AgentReply("Theek hai. Kuch aur chahiye?")
+        return reply
+
+    async def stream_reply(
+        self,
+        session: AsyncSession,
+        patient: Patient,
+        text: str,
+        lang: str,
+        history: list[dict[str, Any]],
+        context: dict[str, Any] | None = None,
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Stream model tokens, then one ``{"type": "final", "reply": ...}``.
+
+        Streaming is what makes the voice call feel live: the caller hears the
+        first sentence while the model is still writing the second. Tool-call
+        turns are still resolved before any text is generated, so booking
+        numbers and fees are never invented.
+        """
         clean = (text or "").strip()
         context = context if context is not None else {}
         if not clean:
-            return AgentReply("Sorry, main sun nahi paaya. Phir se boliye?")
+            yield {"type": "final", "reply": AgentReply("Sorry, main sun nahi paaya. Phir se boliye?")}
+            return
 
         if safety.detect_emergency(clean):
-            return AgentReply(
-                safety.emergency_reply(lang),
-                emergency=True,
-                dial=safety.emergency_dial(),
-            )
+            yield {
+                "type": "final",
+                "reply": AgentReply(
+                    safety.emergency_reply(lang),
+                    emergency=True,
+                    dial=safety.emergency_dial(),
+                ),
+            }
+            return
 
         messages: list[dict[str, Any]] = [
             {
@@ -210,7 +241,8 @@ class ClinicLLMService:
         ]
         offered = context.get("offered_doctor")
         if offered and _is_confirmation(clean):
-            return await self._book_offered(session, patient, offered)
+            yield {"type": "final", "reply": await self._book_offered(session, patient, offered)}
+            return
 
         preloaded = await self._preload_clinics(session, patient, clean)
         if preloaded:
@@ -237,7 +269,7 @@ class ClinicLLMService:
 
         for hop in range(MAX_TOOL_HOPS):
             logger.info(
-                "Clinic LLM hop %s (%s/%s, history=%s)",
+                "Clinic LLM hop %s (%s/%s, history=%s, stream=1)",
                 hop + 1,
                 self._settings.resolved_llm_provider,
                 self._settings.resolved_llm_model,
@@ -250,53 +282,80 @@ class ClinicLLMService:
                 "max_tokens": self._settings.clinic_llm_max_tokens,
                 "extra_headers": {"x-opencode-session": self._session_id},
                 "extra_body": self._settings.llm_extra_body,
+                "stream": True,
             }
             # With preloaded clinic data the model must answer, not spend a
             # round-trip calling search_doctors/check_availability again.
             if not preloaded:
                 kwargs["tools"] = TOOLS
                 kwargs["tool_choice"] = "auto"
-            response = await self._get_client().chat.completions.create(**kwargs)
-            choice = response.choices[0]
-            message = choice.message
-            last_text = (message.content or "").strip()
 
-            if not message.tool_calls:
+            stream = await self._get_client().chat.completions.create(**kwargs)
+            content_parts: list[str] = []
+            tool_calls: dict[int, dict[str, str]] = {}
+
+            async for chunk in stream:
+                if not chunk.choices:
+                    continue
+                delta = chunk.choices[0].delta
+                if delta is None:
+                    continue
+                content = getattr(delta, "content", None)
+                if content:
+                    content_parts.append(content)
+                    yield {"type": "delta", "text": content}
+                for call in getattr(delta, "tool_calls", None) or []:
+                    index = int(getattr(call, "index", 0) or 0)
+                    entry = tool_calls.setdefault(
+                        index, {"id": "", "name": "", "arguments": ""}
+                    )
+                    if getattr(call, "id", None):
+                        entry["id"] = str(call.id)
+                    function = getattr(call, "function", None)
+                    if function is not None:
+                        if getattr(function, "name", None):
+                            entry["name"] += str(function.name)
+                        if getattr(function, "arguments", None):
+                            entry["arguments"] += str(function.arguments)
+
+            last_text = "".join(content_parts).strip()
+            if not tool_calls:
                 break
 
+            ordered = [tool_calls[index] for index in sorted(tool_calls)]
             messages.append(
                 {
                     "role": "assistant",
-                    "content": message.content or "",
+                    "content": last_text,
                     "tool_calls": [
                         {
-                            "id": tool.id,
+                            "id": tool["id"] or f"call_{index}",
                             "type": "function",
                             "function": {
-                                "name": tool.function.name,
-                                "arguments": tool.function.arguments,
+                                "name": tool["name"],
+                                "arguments": tool["arguments"] or "{}",
                             },
                         }
-                        for tool in message.tool_calls
+                        for index, tool in enumerate(ordered)
                     ],
                 }
             )
 
             logger.info(
                 "Clinic LLM requested tools: %s",
-                [tool.function.name for tool in message.tool_calls],
+                [tool["name"] for tool in ordered],
             )
-            for tool in message.tool_calls:
+            for index, tool in enumerate(ordered):
                 try:
-                    arguments = json.loads(tool.function.arguments or "{}")
+                    arguments = json.loads(tool["arguments"] or "{}")
                 except json.JSONDecodeError:
                     arguments = {}
                 try:
                     result = await self._execute_tool(
-                        session, patient, tool.function.name, arguments
+                        session, patient, tool["name"], arguments
                     )
                 except Exception as exc:  # noqa: BLE001 - fed back to the model
-                    logger.warning("Clinic tool %s failed: %s", tool.function.name, exc)
+                    logger.warning("Clinic tool %s failed: %s", tool["name"], exc)
                     result = {"error": str(exc)}
                 if isinstance(result, dict) and result.get("_booking"):
                     last_booking = result.pop("_booking")
@@ -304,7 +363,7 @@ class ClinicLLMService:
                 messages.append(
                     {
                         "role": "tool",
-                        "tool_call_id": tool.id,
+                        "tool_call_id": tool["id"] or f"call_{index}",
                         "content": json.dumps(result, ensure_ascii=False, default=str),
                     }
                 )
@@ -315,15 +374,18 @@ class ClinicLLMService:
         if not last_text:
             last_text = "Theek hai. Kuch aur chahiye?"
 
-        return AgentReply(
-            last_text,
-            booking=last_booking,
-            doctor=last_doctor,
-            state={
-                "provider": self._settings.resolved_llm_provider,
-                "session_id": self._session_id,
-            },
-        )
+        yield {
+            "type": "final",
+            "reply": AgentReply(
+                last_text,
+                booking=last_booking,
+                doctor=last_doctor,
+                state={
+                    "provider": self._settings.resolved_llm_provider,
+                    "session_id": self._session_id,
+                },
+            ),
+        }
 
     async def _book_offered(
         self, session: AsyncSession, patient: Patient, offered: dict[str, Any]

@@ -29,7 +29,7 @@ export function DoctorMobileHeader({ onSignOut }: { onSignOut: () => void }): Re
       </span>
       <span className="flex items-center gap-1">
         <Link
-          href="/"
+          href="/patient"
           className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-medium text-ink-secondary hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
         >
           Patient

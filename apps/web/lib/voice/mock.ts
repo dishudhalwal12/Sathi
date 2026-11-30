@@ -64,7 +64,23 @@ export class MockVoiceTransport implements VoiceTransport {
   }
 
   sendAudio(_audio: Blob): void {
-    // Phase 2 wires the microphone here. Until then the text path is the demo.
+    // The mock is a text-first demo; the microphone path is live-only.
+  }
+
+  startUtterance(_sampleRate: number): void {
+    /* live-only */
+  }
+
+  sendAudioFrame(_pcm: ArrayBuffer): void {
+    /* live-only */
+  }
+
+  commitUtterance(): void {
+    /* live-only */
+  }
+
+  cancelUtterance(): void {
+    /* live-only */
   }
 
   interrupt(): void {

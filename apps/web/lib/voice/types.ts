@@ -43,7 +43,13 @@ export interface VoiceTransport {
   readonly kind: "mock" | "websocket";
   connect: () => Promise<void>;
   sendText: (text: string) => void;
+  /** Legacy one-shot recording (kept for older callers). */
   sendAudio: (audio: Blob) => void;
+  /** Streaming microphone path: one utterance, then N PCM16 frames. */
+  startUtterance: (sampleRate: number) => void;
+  sendAudioFrame: (pcm: ArrayBuffer) => void;
+  commitUtterance: () => void;
+  cancelUtterance: () => void;
   interrupt: () => void;
   close: () => void;
 }
