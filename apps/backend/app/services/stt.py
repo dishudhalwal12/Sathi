@@ -223,6 +223,16 @@ class STTService:
                 vad_parameters={"min_silence_duration_ms": 500},
                 condition_on_previous_text=False,
                 without_timestamps=low_latency,
+                # Greedy decoding can loop on a noisy 2-3 s clip and burn tens
+                # of seconds. Cap the tokens and penalise repeats so the live
+                # socket always answers in bounded time.
+                temperature=0.0,
+                max_new_tokens=128,
+                no_repeat_ngram_size=3,
+                repetition_penalty=1.05,
+                compression_ratio_threshold=2.4,
+                log_prob_threshold=-1.0,
+                no_speech_threshold=0.6,
             )
             segments = [
                 STTSegment(
