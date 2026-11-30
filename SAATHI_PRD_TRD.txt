@@ -1,7 +1,3 @@
-Below is the **Technical Research Summary** followed by the complete, coding-tool-ready **PRD + TRD (Product & Technical Requirements Document)** for **Saathi**. You can paste **Section 2 onward** directly into your AI coding tool (OpenCode, Antigravity, Cursor, etc.)—every file path, SQL schema, API payload, WebSocket event, model package, and CSS token is explicitly specified so the model does not have to guess.
-
----
-
 # 1. Technical Research Summary (Open-Source Hindi + English Voice Stack)
 
 | Layer | Selected Tool | License | Why This Won (Verified Benchmarks & Constraints) |
@@ -16,7 +12,7 @@ Below is the **Technical Research Summary** followed by the complete, coding-too
 
 ---
 
-# 2. MASTER PRD + TRD — SAATHI (Copy-Paste to AI Coding Tool)
+# 2. MASTER PRD + TRD — SAATHI
 
 ```markdown
 # SAATHI — Product & Technical Requirements Document (PRD + TRD)
@@ -518,5 +514,3 @@ services:
 ```
 
 ---
-
-If you want me to generate the **starter `database/init.sql`, `docker-compose.yml`, or the Pitch Deck dependency/architecture slide copy** next so you don't waste a minute on boilerplate, just say the word.
