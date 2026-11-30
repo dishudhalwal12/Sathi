@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from datetime import date
 from typing import Any
 
 from openai import AsyncOpenAI
@@ -497,7 +496,7 @@ class ClinicLLMService:
         if arguments.get("slot_time"):
             try:
                 preferred_slot = parse_hhmm(str(arguments["slot_time"]))
-            except Exception:
+            except (TypeError, ValueError):
                 return {"error": "slot_time must be HH:MM"}
         booking, _, wait = await clinic.create_checkin(
             session,
@@ -536,4 +535,4 @@ class ClinicLLMService:
         }
 
 
-__all__ = ["ClinicLLMService", "SYSTEM_PROMPT", "TOOLS"]
+__all__ = ["SYSTEM_PROMPT", "TOOLS", "ClinicLLMService"]
