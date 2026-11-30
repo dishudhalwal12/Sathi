@@ -375,9 +375,10 @@ async def voice_socket(ws: WebSocket) -> None:
         await sender.status("transcribing", turn)
         started = time.perf_counter()
         logger.info("STT started turn=%s bytes=%s rate=%s", turn, len(payload), sample_rate)
+        wav = _pcm16_wav(payload, sample_rate)
         try:
             transcript = await stt.transcribe(
-                _pcm16_wav(payload, sample_rate),
+                wav,
                 filename="utterance.wav",
                 content_type="audio/wav",
                 low_latency=True,
@@ -405,6 +406,20 @@ async def voice_socket(ws: WebSocket) -> None:
             (transcript.text or "")[:160],
         )
         cleaned = (transcript.text or "").strip()
+        if not cleaned:
+            # Greedy/no-timestamp decoding occasionally returns nothing on a
+            # noisy short clip. One slower second pass is better than silence.
+            logger.info("Empty low-latency transcript; retrying with the full decode")
+            try:
+                transcript = await stt.transcribe(
+                    wav,
+                    filename="utterance.wav",
+                    content_type="audio/wav",
+                    low_latency=False,
+                )
+                cleaned = (transcript.text or "").strip()
+            except SaathiError:
+                cleaned = ""
         if not cleaned:
             await sender.json(
                 {
