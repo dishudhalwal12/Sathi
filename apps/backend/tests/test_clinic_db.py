@@ -19,7 +19,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.config import Settings, normalise_database_url
 from app.core.ids import is_valid_user_code, new_user_code, normalise_user_code
-from app.core.time import today_ist, is_open_now, now_ist, slot_times, to_hhmm, today_ist
+from app.core.time import is_open_now, now_ist, slot_times, to_hhmm, today_ist
 from app.db.models import Booking, Doctor, Patient
 from app.services import db as db_service
 

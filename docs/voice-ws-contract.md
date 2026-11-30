@@ -42,7 +42,10 @@ The client keeps the transcript locally; a re-greeting shows up as a duplicate b
 
 | Frame | When | Notes |
 | --- | --- | --- |
-| binary | after push-to-talk stops | One recorded WebM/Opus utterance. The server should treat each binary frame as one end-of-utterance turn. |
+| `{"type":"audio_start","format":"pcm16","sample_rate":16000,"channels":1}` | local VAD detected speech | Opens a streaming utterance. The server resets its PCM buffer. |
+| binary | while the caller speaks | Mono little-endian PCM16 at the declared sample rate. Append; do not transcribe yet. |
+| `{"type":"audio_commit"}` | local VAD heard ~650 ms of silence | Close the utterance: WAV-wrap the buffered PCM, transcribe, and run the turn. |
+| `{"type":"audio_cancel"}` | barge-in before speech / reset | Drop the buffered PCM and stay idle. |
 | `{"type":"text_input","text":"…"}` | text fallback | Same agent path as voice. |
 | `{"type":"interrupt","turn_id":"…"}` | barge-in / second text | Cancel current TTS + agent output. Client already stopped playback and dropped in-flight audio. |
 | `{"type":"end_call"}` | End call | Persist the transcript, close the session. |
@@ -55,21 +58,27 @@ The client keeps the transcript locally; a re-greeting shows up as a duplicate b
 | `{"type":"user_transcript","turn_id":"…","text":"…","lang":"hi\|en\|hi-en"}` | No `assistant_message` should precede this for a voice turn. |
 | `{"type":"assistant_delta","turn_id":"…","text":"…so far"}` | Cumulative text for the typing effect. |
 | `{"type":"assistant_message","turn_id":"…","text":"…","lang":"…"}` | Final text. |
-| `{"type":"audio_chunk","turn_id":"…","seq":1,"mime":"audio/pcm\|audio/wav\|audio/mpeg","final":false}` **followed immediately by one binary frame** | The client pairs the JSON header with the next binary frame, FIFO. `seq` starts at 1 per turn. |
-| `{"type":"audio_end","turn_id":"…"}` | After the last binary frame for that turn. |
+| `{"type":"audio_chunk","turn_id":"…","seq":1,"mime":"audio/pcm\|audio/wav\|audio/mpeg","final":false}` **followed immediately by one binary frame** | The client pairs the JSON header with the next binary frame, FIFO. `seq` starts at 1 per turn. MP3 fragments may be appended to a MediaSource as they arrive. |
+| `{"type":"audio_segment_end","turn_id":"…"}` | After the fragments for one sentence/clip. | Finalizes non-MSE MP3 fallback buffers; MSE ignores it. |
+| `{"type":"audio_end","turn_id":"…"}` | After the last binary frame for that turn. | Client calls `MediaSource.endOfStream()` and keeps the orb in "speaking" until playback drains. |
 | `{"type":"booking_confirmed","turn_id":"…","booking":{…}}` | Renders the booking card. `booking` matches `BookingConfirmation` in `lib/types.ts`. |
 | `{"type":"emergency","turn_id":"…","text":"…","dial":"108"}` | Renders the red 108 notice. |
 | `{"type":"error","code":"…","message":"…"}` | Shown to the patient; keep the socket open when recoverable. |
 
 ## 3. Audio format and latency
 
-- **Preferred:** raw PCM little-endian 16-bit mono 24 kHz, `mime:"audio/pcm"`. The player
-  schedules chunks on one `AudioContext` for gapless sentences.
-- **Also accepted:** `audio/wav` (per-sentence header is fine; the player decodes it),
-  `audio/mpeg` (used by the Edge neural fallback), and any format `decodeAudioData`
-  understands.
-- Keep chunks ≤ ~180 characters / ≤ ~8 s. The first `audio_chunk` binary should arrive
-  within ~3 s of the utterance ending — that is the TTFA the UI measures with `?debug=1`.
+- **Input:** PCM16 mono at 16 kHz (the browser may report 44.1/48 kHz; it sends the real
+  rate in `audio_start`). The client never uploads a recorded file on the live path.
+- **Preferred output:** `audio/mpeg` MP3 fragments from Edge. The browser appends them to
+  a MediaSource `audio/mpeg` SourceBuffer, so time-to-first-audio is the first Edge
+  fragment (~300–700 ms), not the whole sentence. Browsers without MSE buffer one
+  `audio_segment_end` and decode it with Web Audio.
+- **Also accepted:** `audio/wav` and `audio/pcm` (decoded/scheduled on one `AudioContext`
+  for gapless sentences).
+- The server synthesizes sentence-by-sentence while the LLM is still streaming. The first
+  chunk is intentionally a short clause, not a whole paragraph.
+- The first `audio_chunk` binary should arrive as soon as the first clause is rendered.
+  `?debug=1` shows the measured TTFA (`utterance commit → first audio byte`).
 - `audio_chunk` may carry optional `sample_rate` and `channels`; defaults are 24000 / 1.
 
 ### Voice providers
@@ -97,6 +106,10 @@ Missing flags are treated as ready so a partially built backend never blocks the
 
 ## 5. Client behaviour worth relying on
 
-- Audio playback resumes on the first orb gesture (autoplay policy).
+- The call is hands-free after the first gesture: the mic is opened once, local VAD starts
+  a turn, ~650 ms of silence commits it, and listening re-arms after playback drains.
+- Talking over Saathi sends `interrupt` and starts a new utterance immediately; the server
+  cancels the in-flight turn and TTS worker.
+- Audio playback resumes on the first orb/login gesture (autoplay policy).
 - Muting drops queued audio but keeps the transcript going.
 - `/api/health` is read once at load; `?debug=1` shows `TTFA · connection · mic state`.

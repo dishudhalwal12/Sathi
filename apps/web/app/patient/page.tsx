@@ -29,17 +29,17 @@ function statusText(phase: CallPhase, error: string | null, reconnecting: boolea
   if (reconnecting) return "Reconnecting… your transcript is safe.";
   switch (phase) {
     case "idle":
-      return "Tap Ask to speak · बोलने के लिए दबाइए";
+      return "Speak naturally — I'll answer when you pause.";
     case "connecting":
       return "Connecting you to Saathi…";
     case "listening":
-      return "Listening… tap to stop";
+      return "Listening… pause and I'll answer.";
     case "transcribing":
-      return "Transcribing your voice…";
+      return "Got it — transcribing…";
     case "thinking":
       return "Saathi is thinking…";
     case "speaking":
-      return "Saathi is speaking… tap to interrupt";
+      return "Saathi is speaking — start talking to interrupt.";
     case "ended":
       return "Call ended. Your transcript stays in this tab.";
     case "error":
@@ -216,7 +216,7 @@ export default function PatientVoicePage(): React.JSX.Element {
       ? mockMode
         ? "Saathi is ready. Type below to continue."
         : call.turns.length > 0
-          ? "Saathi is ready. Tap Ask to speak, or type below."
+          ? "I'm listening — just speak, or type below."
           : null
       : null;
 
@@ -231,7 +231,7 @@ export default function PatientVoicePage(): React.JSX.Element {
       ? patient
         ? mockMode
           ? "Ask about a doctor, today's queue, or a new appointment. Saathi speaks Hindi, English and Hinglish."
-          : "Tap Ask and speak naturally, or type below. Saathi answers in Hindi, English or Hinglish."
+          : "Speak naturally — Saathi listens continuously and stops when you pause. You can also type below."
         : "Tap Ask to speak, or type below. You'll only be asked for your name and mobile once."
       : call.phase === "ended"
         ? "Start again anytime — your SAATHI ID keeps your visits together."
@@ -314,6 +314,12 @@ export default function PatientVoicePage(): React.JSX.Element {
                 >
                   {status}
                 </p>
+
+                {!mockMode && call.connected && call.phase !== "ended" ? (
+                  <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
+                    Hands-free · just speak; no need to tap again.
+                  </p>
+                ) : null}
 
                 {!mockMode && voice.ttsReady === false ? (
                   <p className="mt-1 max-w-[440px] text-[11px] leading-relaxed text-ink-muted">

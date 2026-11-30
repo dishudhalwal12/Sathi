@@ -284,6 +284,7 @@ export type ServerVoiceFrame =
       mime: "audio/wav" | "audio/pcm" | "audio/mpeg";
       final: boolean;
     }
+  | { type: "audio_segment_end"; turn_id: string }
   | { type: "audio_end"; turn_id: string }
   | { type: "booking_confirmed"; turn_id?: string; booking: BookingConfirmation }
   | { type: "emergency"; turn_id?: string; text: string; dial?: string }

@@ -162,17 +162,46 @@ def split_sentences(text: str) -> list[str]:
 
 
 class _SentenceStream:
-    """Incrementally cut streamed model text into sentence-sized TTS jobs."""
+    """Incrementally cut streamed model text into speakable TTS jobs.
 
-    def __init__(self, max_chars: int = 140) -> None:
+    The first chunk is deliberately short (a clause, not a paragraph): Edge or
+    Sarvam can synthesize 40 characters in a fraction of the time a 140-character
+    sentence takes, so the caller hears Saathi start talking much sooner while
+    the rest of the reply is still being generated.
+    """
+
+    def __init__(self, max_chars: int = 140, first_chars: int = 40) -> None:
         self._buffer = ""
         self._max_chars = max_chars
+        self._first_chars = first_chars
+        self._first_pending = True
+
+    _ABBREVIATION_RE = re.compile(r"(?:Dr|Mr|Mrs|Ms|Prof|vs)\.$", re.IGNORECASE)
+    _BOUNDARY_RE = re.compile(r"[.!?…।]+[\"')\]]*\s+")
+
+    def _next_sentence_match(self) -> re.Match[str] | None:
+        for match in self._BOUNDARY_RE.finditer(self._buffer):
+            prefix = self._buffer[: match.start()]
+            if match.group().startswith(".") and self._ABBREVIATION_RE.search(prefix + "."):
+                continue
+            return match
+        return None
+
+    def _cut_at_clause(self, limit: int) -> int:
+        window = self._buffer[:limit]
+        cut = max(window.rfind(", "), window.rfind("; "))
+        if cut < 16:
+            cut = window.rfind(" ")
+            # "…mein Dr." is not a clause; step back to the previous word.
+            if cut >= 0 and self._ABBREVIATION_RE.search(window[:cut]):
+                cut = window.rfind(" ", 0, cut)
+        return cut
 
     def feed(self, text: str) -> list[str]:
         self._buffer += text
         chunks: list[str] = []
         while True:
-            match = re.search(r"[.!?…।]+[\"')\]]*\s+", self._buffer)
+            match = self._next_sentence_match()
             if not match:
                 break
             chunk = self._buffer[: match.end()].strip()
@@ -180,14 +209,23 @@ class _SentenceStream:
             if chunk:
                 chunks.append(chunk)
 
+        # Audio should not wait for a whole long sentence on the first clause.
+        if not chunks and self._first_pending and len(self._buffer) >= self._first_chars:
+            cut = self._cut_at_clause(self._first_chars)
+            if cut >= 16:
+                chunks.append(self._buffer[: cut + 1].strip())
+                self._buffer = self._buffer[cut + 1 :]
+
         # A model that forgets punctuation must not delay audio forever.
         while len(self._buffer) > self._max_chars:
-            window = self._buffer[: self._max_chars]
-            cut = max(window.rfind(", "), window.rfind("; "), window.rfind(" "))
+            cut = self._cut_at_clause(self._max_chars)
             if cut < 24:
                 cut = self._max_chars - 1
             chunks.append(self._buffer[: cut + 1].strip())
             self._buffer = self._buffer[cut + 1 :]
+
+        if chunks:
+            self._first_pending = False
         return [chunk for chunk in chunks if chunk]
 
     def flush(self) -> list[str]:
@@ -214,7 +252,23 @@ async def _tts_worker(
         if disabled:
             continue
         try:
-            rendered = await tts.synthesize(text=sentence)
+            async for piece, mime in tts.stream_synthesize(text=sentence):
+                if not piece:
+                    continue
+                if not spoke:
+                    await sender.status("speaking", turn_id)
+                    spoke = True
+                seq += 1
+                await sender.audio(
+                    {
+                        "type": "audio_chunk",
+                        "turn_id": turn_id,
+                        "seq": seq,
+                        "mime": mime,
+                        "final": False,
+                    },
+                    piece,
+                )
         except SaathiError as exc:
             logger.info("TTS unavailable for this turn: %s", exc.message)
             disabled = True
@@ -223,21 +277,7 @@ async def _tts_worker(
             logger.exception("Unexpected TTS failure")
             disabled = True
             continue
-
-        if not spoke:
-            await sender.status("speaking", turn_id)
-            spoke = True
-        seq += 1
-        await sender.audio(
-            {
-                "type": "audio_chunk",
-                "turn_id": turn_id,
-                "seq": seq,
-                "mime": rendered.mime,
-                "final": False,
-            },
-            rendered.audio,
-        )
+        await sender.json({"type": "audio_segment_end", "turn_id": turn_id})
     return spoke
 
 
@@ -262,6 +302,7 @@ async def _speak_text(sender: _VoiceSender, tts: Any, text: str, turn_id: str) -
         },
         rendered.audio,
     )
+    await sender.json({"type": "audio_segment_end", "turn_id": turn_id})
     await sender.json({"type": "audio_end", "turn_id": turn_id})
     return True
 
@@ -332,6 +373,8 @@ async def voice_socket(ws: WebSocket) -> None:
         turn_count += 1
         turn = uuid.uuid4().hex
         await sender.status("transcribing", turn)
+        started = time.perf_counter()
+        logger.info("STT started turn=%s bytes=%s rate=%s", turn, len(payload), sample_rate)
         try:
             transcript = await stt.transcribe(
                 _pcm16_wav(payload, sample_rate),
@@ -355,6 +398,12 @@ async def voice_socket(ws: WebSocket) -> None:
             await sender.status("idle", turn)
             return
 
+        logger.info(
+            "STT finished turn=%s in %.0fms text=%r",
+            turn,
+            (time.perf_counter() - started) * 1000,
+            (transcript.text or "")[:160],
+        )
         cleaned = (transcript.text or "").strip()
         if not cleaned:
             await sender.json(

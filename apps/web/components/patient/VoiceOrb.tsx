@@ -17,9 +17,9 @@ const PHASE_LABEL: Record<CallPhase, string> = {
 };
 
 const PHASE_ARIA: Record<CallPhase, string> = {
-  idle: "Start a voice call with Saathi",
+  idle: "Talk to Saathi — the microphone is hands-free during a call",
   connecting: "Connecting to Saathi",
-  listening: "Saathi is listening — tap to stop",
+  listening: "Saathi is listening — pause when you finish speaking",
   transcribing: "Saathi is transcribing your voice",
   thinking: "Saathi is thinking — tap to interrupt",
   speaking: "Saathi is speaking — tap to interrupt",

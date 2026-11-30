@@ -25,6 +25,8 @@ export interface VoiceTransportHandlers {
   onError: (message: string) => void;
   /** One decoded/encoded audio chunk; play it or drop it, never reorder. */
   onAudioChunk?: (chunk: VoiceAudioChunk) => void;
+  /** One sentence (or one complete clip) finished; finalize a fallback buffer. */
+  onAudioSegmentEnd?: (turnId: string) => void;
   onAudioEnd?: (turnId: string) => void;
   onConnection?: (state: VoiceConnectionState) => void;
 }

@@ -70,3 +70,13 @@ apps/backend/pytest-of-*/
 
 # Local scratch copies of scraped landing-page assets
 landing-page/
+
+# Raw Webflow export from the landing-page scrape. The hand-ported static site
+# in apps/web/public/landing/assets is what the app actually serves.
+apps/web/public/landing/saathi/
+
+# --- Local databases and notebooks ----------------------------------------
+*.db-journal
+*.sqlite
+*.sqlite3
+.ipynb_checkpoints/

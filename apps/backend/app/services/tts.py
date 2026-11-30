@@ -23,6 +23,7 @@ import io
 import logging
 import re
 import time
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -348,6 +349,83 @@ class TTSService:
         availability check so callers always get a 422 for a bad request, even
         when a cloud key is missing or the ONNX files were never downloaded.
         """
+        prepared_text, requested_voice, speed_value, truncated = await self._resolve_request(
+            text, voice, speed
+        )
+        if self.engine_name == "sarvam":
+            return await self._synthesize_sarvam(
+                prepared_text, requested_voice, speed_value, truncated
+            )
+        if self.engine_name == "edge":
+            return await self._synthesize_edge(
+                prepared_text, requested_voice, speed_value, truncated
+            )
+        return await self._synthesize_kokoro(
+            prepared_text, requested_voice, speed_value, truncated
+        )
+
+    async def stream_synthesize(
+        self,
+        *,
+        text: str,
+        voice: str | None = None,
+        speed: float | None = None,
+    ) -> AsyncIterator[tuple[bytes, str]]:
+        """Yield encoded audio pieces as they are produced.
+
+        Edge is the important path: its WebSocket returns MP3 fragments every
+        few tens of milliseconds, so the browser can start playing long before
+        the sentence is finished. WAV providers yield one complete clip.
+        """
+        prepared_text, requested_voice, speed_value, truncated = await self._resolve_request(
+            text, voice, speed
+        )
+        if self.engine_name != "edge":
+            if self.engine_name == "sarvam":
+                rendered = await self._synthesize_sarvam(
+                    prepared_text, requested_voice, speed_value, truncated
+                )
+            else:
+                rendered = await self._synthesize_kokoro(
+                    prepared_text, requested_voice, speed_value, truncated
+                )
+            yield rendered.audio, rendered.mime
+            return
+
+        try:
+            import edge_tts
+        except ImportError as exc:
+            raise ModelUnavailableError(self._unavailable_message()) from exc
+
+        rate_percent = round((speed_value - 1.0) * 100)
+        communicate = edge_tts.Communicate(
+            prepared_text, voice=requested_voice, rate=f"{rate_percent:+d}%"
+        )
+        started = time.perf_counter()
+        first = True
+        try:
+            async for chunk in communicate.stream():
+                if chunk.get("type") != "audio" or not chunk.get("data"):
+                    continue
+                if first:
+                    first = False
+                    logger.info(
+                        "Edge TTS stream voice=%s chars=%s ttfb=%.0fms",
+                        requested_voice,
+                        len(prepared_text),
+                        (time.perf_counter() - started) * 1000,
+                    )
+                yield chunk["data"], "audio/mpeg"
+        except Exception as exc:
+            logger.warning("Edge TTS stream failed: %s", exc)
+            raise SaathiError(
+                "The fallback voice service could not be reached. Please try again."
+            ) from exc
+
+    async def _resolve_request(
+        self, text: str, voice: str | None, speed: float | None
+    ) -> tuple[str, str, float, bool]:
+        """Validate and normalise a synthesis request (shared by REST and stream)."""
         voices = await self.get_voices()
         voice_ids = [info.id for info in voices]
 
@@ -374,18 +452,7 @@ class TTSService:
         if not self.available:
             raise ModelUnavailableError(self._unavailable_message())
 
-        speed_value = self._clamp_speed(speed)
-        if self.engine_name == "sarvam":
-            return await self._synthesize_sarvam(
-                prepared_text, requested_voice, speed_value, truncated
-            )
-        if self.engine_name == "edge":
-            return await self._synthesize_edge(
-                prepared_text, requested_voice, speed_value, truncated
-            )
-        return await self._synthesize_kokoro(
-            prepared_text, requested_voice, speed_value, truncated
-        )
+        return prepared_text, requested_voice, self._clamp_speed(speed), truncated
 
     async def _synthesize_kokoro(
         self, text: str, voice: str, speed: float, truncated: bool

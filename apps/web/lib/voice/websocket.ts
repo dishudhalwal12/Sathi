@@ -353,6 +353,10 @@ export class WebSocketVoiceTransport implements VoiceTransport {
         });
         break;
       }
+      case "audio_segment_end": {
+        this.handlers.onAudioSegmentEnd?.(frame.turn_id || this.currentTurnId || "");
+        break;
+      }
       case "audio_end": {
         const turnId = frame.turn_id || this.currentTurnId || "";
         this.pendingAudio = this.pendingAudio.filter((entry) => entry.turnId !== turnId);

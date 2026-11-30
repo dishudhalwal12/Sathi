@@ -10,7 +10,7 @@ const nextConfig = {
       // The landing page is a static 1:1 port (see public/landing/). Serving it
       // from the filesystem keeps its own fonts/CSS/JS scoped away from the
       // app shell; /patient, /doctor, /token and /checkin stay React routes.
-      { source: "/", destination: "/landing/saathi/two26.studio/index.html" },
+      { source: "/", destination: "/landing/index.html" },
     ];
   },
   async headers() {

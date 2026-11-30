@@ -370,7 +370,12 @@ export function useVoiceCall(
                   }
                 });
             },
+            onAudioSegmentEnd: () => {
+              playerRef.current?.endSegment();
+            },
             onAudioEnd: () => {
+              playerRef.current?.endSegment();
+              playerRef.current?.finish();
               if (debugEnabled()) console.info("[saathi] audio_end");
             },
             onConnection: (connection) => {
