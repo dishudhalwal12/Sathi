@@ -77,6 +77,7 @@ I set the environment up natively instead:
 | Web env | `apps/web/.env.local` | ✅ created (`NEXT_PUBLIC_API_URL=http://localhost:8000`) |
 | Model weights | `.models\` | ⏳ **not downloaded** (~600 MB, only needed for real STT/TTS) |
 | Typecheck | — | ✅ `tsc --noEmit` passes on this branch |
+| Backend smoke test | — | ✅ `/api/health` → `{"status":"ok","models_ready":{"stt":false,"tts":false}}` (expected without the weights) |
 
 **Run it (two terminals):**
 
@@ -88,7 +89,26 @@ I set the environment up natively instead:
 cd apps\web; npm run dev
 ```
 
-Or use the helper I added: `.\scripts\dev.ps1` (starts both, `-ApiOnly` / `-WebOnly`).
+Or use the helper I added: `.\scripts\dev.ps1` (starts both, `-ApiOnly` / `-WebOnly`). It binds
+both servers to `0.0.0.0` so you can open the app on a phone over Wi-Fi — needed for the QR
+walk-in demo. Bare `uvicorn` binds `127.0.0.1` only, which your phone cannot reach.
+
+**Want real voice?** The weights (`~600 MB`) are not downloaded yet. `scripts/models.sh` is
+bash, so run it from Git Bash / WSL, or fetch them yourself:
+
+```powershell
+# Whisper STT (faster-whisper / CTranslate2)
+.\.venv\Scripts\python.exe -m pip install huggingface_hub
+$env:HF_HOME = "$PWD\.models\huggingface"
+.\.venv\Scripts\hf.exe download Systran/faster-whisper-small
+
+# Kokoro TTS: grab kokoro-v1.0.int8.onnx + voices-v1.0.bin from the kokoro-onnx
+# releases page and place both in .models\kokoro\
+```
+
+Until then `/api/health` reports `models_ready: {stt:false, tts:false}` and `/api/stt` +
+`/api/tts` return `503` — your UI must show a friendly state instead of breaking. Build that in
+E5; do not let a missing model block UI work.
 
 **Before you push:**
 

@@ -34,7 +34,7 @@ try {
     if (-not $WebOnly) {
         $env:PYTHONPATH = Join-Path $repo 'apps\backend'
         $api = Start-Process -FilePath $python `
-            -ArgumentList '-m', 'uvicorn', 'app.main:app', '--reload', '--port', $ApiPort `
+            -ArgumentList '-m', 'uvicorn', 'app.main:app', '--reload', '--host', '0.0.0.0', '--port', $ApiPort `
             -WorkingDirectory (Join-Path $repo 'apps\backend') -NoNewWindow -PassThru
         $children += $api
         Write-Host "> API  http://localhost:$ApiPort/api/health  (docs: /docs)" -ForegroundColor Magenta
@@ -45,7 +45,7 @@ try {
         $npm = (Get-Command npm.cmd -ErrorAction SilentlyContinue).Source
         if (-not $npm) { $npm = (Get-Command npm).Source }
         $web = Start-Process -FilePath $npm `
-            -ArgumentList 'run', 'dev', '--', '--port', $WebPort `
+            -ArgumentList 'run', 'dev', '--', '-H', '0.0.0.0', '--port', $WebPort `
             -WorkingDirectory $webDir -NoNewWindow -PassThru
         # `npm run dev` spawns next as a child; track it via its process tree.
         $children += $web
