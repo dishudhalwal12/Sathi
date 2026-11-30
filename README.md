@@ -1,187 +1,204 @@
-# Sathi
+# Saathi
 
 <p align="center">
-  <img src="public/pwa-192x192.png" alt="Sathi icon" width="96" height="96" />
+  <img src="apps/web/public/pwa-192x192.png" alt="Saathi icon" width="96" height="96" />
 </p>
 
 <p align="center">
-  <strong>A companion-first progressive web app.</strong><br />
-  Installable · offline-ready · mobile-first · TypeScript end to end
+  <strong>Your everyday companion — speak in Hindi or English, get a warm voice back.</strong><br />
+  Installable PWA · multilingual voice · local-first · 100% workspace-isolated
 </p>
 
 <p align="center">
   <a href="https://github.com/dishudhalwal12/Sathi/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/dishudhalwal12/Sathi/actions/workflows/ci.yml/badge.svg" /></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-6d5dfc.svg" /></a>
-  <img alt="Node" src="https://img.shields.io/badge/node-%E2%89%A520.19-3c873a.svg" />
+  <img alt="Next.js" src="https://img.shields.io/badge/Next.js-15-black.svg" />
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.165-009688.svg" />
 </p>
 
 ---
 
 ## What this is
 
-Sathi is a **progressive web app foundation** built for a hackathon: the whole
-boring-but-critical layer is already wired so the team can spend its time on
-product, not plumbing.
+Saathi is a **voice-first companion PWA**:
 
-- ⚡ **Vite 8 + React 19 + TypeScript (strict)**
-- 🎨 **Tailwind CSS v4** with CSS-first design tokens
-- 📲 **Installable PWA** — manifest, generated icons, Workbox service worker,
-  auto-update, offline shell, runtime caching
-- 🌗 **Light / dark / system theming** persisted locally
-- 🧭 **React Router 7** with route-level code splitting
-- 🧪 **Vitest + Testing Library** and a passing starter suite
-- ✅ **ESLint 10 (flat) + Prettier** and a CI pipeline that enforces them
-- 🐙 **GitHub templates** for issues, PRs and Dependabot
+```
+ 🎙️ speak (Hindi / English)
+        │  MediaRecorder → POST /api/stt
+        ▼
+ ┌─────────────────┐      ┌──────────────────┐      ┌─────────────────┐
+ │  Next.js 15 PWA │ ───► │  FastAPI backend │ ───► │    OpenRouter   │
+ │  (apps/web)     │ ◄─── │  (apps/backend)  │ ◄─── │  (any LLM)      │
+ └─────────────────┘  SSE └──────────────────┘      └─────────────────┘
+        │                    │            │
+        │  POST /api/tts     │            │  SQLite / Postgres
+        ▼                    ▼            ▼
+   🔊 Kokoro ONNX      faster-whisper   chat history
+      (local, CPU)      + Silero VAD
+```
+
+- **Speech-to-text:** `faster-whisper` (multilingual, Silero VAD) — runs locally on CPU.
+- **Text-to-speech:** `kokoro-onnx` (8 voices, CPU, no espeak/ffmpeg system deps — the wheels bundle them).
+- **LLM:** any OpenRouter model (OpenAI-compatible); without a key the API streams a friendly fallback so demos never break.
+- **PWA:** installable on iOS/Android/desktop, offline app shell, hand-written service worker.
+
+> **Optional expressive TTS:** a Veena stack (`torch` + MPS/fp16) is available for Apple Silicon
+> machines — see [`apps/backend/requirements-veena.txt`](apps/backend/requirements-veena.txt).
 
 ## Quick start
 
 ```bash
-# 1. Install the repo-local toolchain (no sudo) and dependencies
-./scripts/setup.sh
-
-# 2. Put node/pnpm/gh on your PATH
-source scripts/dev-env.sh
-
-# 3. Run the app
-pnpm dev            # http://localhost:5173
+./scripts/setup.sh          # toolchain + deps + models, all inside this folder
+source scripts/dev-env.sh   # node / npm / uv / python / gh on PATH
+./scripts/dev.sh            # API :8000 + PWA :3000
 ```
 
-Already have Node ≥ 20.19 and pnpm on your machine? Then just:
+First run downloads ~600 MB of model weights into `./.models/` (Kokoro TTS + Whisper small STT).
+Skip it with `./scripts/setup.sh --skip-models` if you only need the API/UI.
 
-```bash
-pnpm install
-pnpm dev
-```
+Open **http://localhost:3000**, then:
+
+| Task | Where |
+| --- | --- |
+| API docs (Swagger) | http://localhost:8000/docs |
+| Health check | http://localhost:8000/api/health |
+| Add your LLM key | copy `.env.example` → `.env`, set `OPENROUTER_API_KEY` |
+| Test on your phone | scan the QR on the home screen (same Wi-Fi) |
 
 ## Self-contained by design
 
-**Nothing this project needs is stored elsewhere on your Mac.** Every tool,
-cache, credential and dependency lives inside this folder, so `Move to Bin`
-really means *gone* — no stray `~/.npm`, `~/Library/pnpm` or global installs.
+**Nothing is installed globally.** Every tool, package, cache, credential and model
+weight lives inside this folder — `Move to Bin` truly means *gone*.
 
 | Path | Contents | Typical size |
 | --- | --- | --- |
-| `node_modules/` | Installed packages | ~260 MB |
-| `.tools/` | Node.js, pnpm, GitHub CLI (repo-local, no sudo) | ~320 MB |
-| `.cache/` | pnpm store + metadata, npm cache, gh credentials | 10 MB – 550 MB* |
-| `dist/` | Build output | ~4 MB |
-
-\* The pnpm store grows while installing and can be pruned with
-`pnpm store prune`; it only ever lives in `.cache/pnpm/store`.
+| `.tools/` | Node 26, npm, uv, managed Python 3.12, gh | ~450 MB |
+| `.venv/` | FastAPI backend virtualenv | ~290 MB |
+| `apps/web/node_modules/` | Next.js frontend dependencies | ~350 MB |
+| `.models/` | Whisper + Kokoro weights | ~640 MB |
+| `.cache/` | pip / uv / npm caches, gh credentials, XDG dirs | 30 MB – 400 MB |
 
 How it stays contained:
 
-- `pnpm-workspace.yaml` points `storeDir` / `cacheDir` at `.cache/` (relative to
-  the repo, so it works for anyone who clones it).
-- `.npmrc` points npm's cache at `.cache/npm`.
-- `scripts/dev-env.sh` exports `PNPM_HOME`, `XDG_STATE_HOME`, `GH_CONFIG_DIR` and
-  friends into `.cache/`, and `.tools/bin/pnpm` + `.tools/bin/gh` are shims
-  that set the same paths — so even a bare `.tools/bin/pnpm install` stays inside.
-- GitHub auth (`scripts/login.sh`) writes to `.cache/gh` and configures a
-  **repo-local** git credential helper instead of `~/.gitconfig`.
+- `scripts/dev-env.sh` exports `VIRTUAL_ENV`, `HF_HOME`, `TORCH_HOME`, `PIP_CACHE_DIR`,
+  `UV_CACHE_DIR`, `XDG_CACHE_HOME`, `npm_config_cache`, `GH_CONFIG_DIR` into the repo.
+- `.tools/bin/{uv,gh,pnpm}` are **shims** that set the same paths — a bare
+  `.tools/bin/uv pip install` still cannot escape.
+- `.venv` ships a generated `sitecustomize.py`, so *any* Python started from the venv
+  defaults its model/cache dirs into `.models/` and `.cache/`.
+- `apps/web/.npmrc` points npm's cache at `../../.cache/npm`.
+- Git credentials are repo-local (`.git/config`), not `~/.gitconfig`.
 
-Audit it yourself, any time:
+Audit it any time:
 
 ```bash
-./scripts/footprint.sh          # lists anything found outside the folder
-./scripts/footprint.sh --fix    # removes the small leftovers, if any
+./scripts/footprint.sh          # fails if anything was written outside the folder
+./scripts/footprint.sh --fix    # removes small leftovers
 ```
 
-The only thing that can sit outside is your GitHub token in the macOS
-**Keychain** (~0.3 KB, a credential, not storage). Remove it with:
+The only thing that can live outside is the GitHub token in the macOS **Keychain**
+(~0.3 KB, a credential — remove with `security delete-generic-password -s 'gh:github.com'`).
+
+## Models
 
 ```bash
-security delete-generic-password -s 'gh:github.com'
+./scripts/models.sh            # Kokoro int8 + Whisper small (default, ~600 MB)
+./scripts/models.sh --large    # + faster-whisper-large-v3-turbo (host only)
+./scripts/models.sh --veena    # + Veena TTS + SNAC codec (optional)
+./scripts/models.sh --verify   # report what is present
 ```
 
-### Reclaiming space
+| Model | Location | Used by |
+| --- | --- | --- |
+| `Systran/faster-whisper-small` | `.models/huggingface/` | STT (default, CPU) |
+| `mobiuslabsgmbh/faster-whisper-large-v3-turbo` | `.models/huggingface/` | STT (optional, host) |
+| `kokoro-v1.0.int8.onnx` + `voices-v1.0.bin` | `.models/kokoro/` | TTS (default) |
+| `maya-research/veena-tts` + `hubert…/snac_24khz` | `.models/huggingface/` | TTS (optional `TTS_ENGINE=veena`) |
+
+## API
+
+Base URL `http://localhost:8000` — interactive docs at `/docs`.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/health` | status, model readiness, LLM configured |
+| `GET` | `/api/config` | app/tts/stt/llm config + voice list |
+| `POST` | `/api/chat` | SSE token stream (`data: {"type":"token"…}`) |
+| `WS` | `/api/ws/chat` | bidirectional chat socket |
+| `POST` | `/api/stt` | multipart `audio` → transcript (+ VAD segments) |
+| `POST` | `/api/tts` | `{text, voice?, speed?}` → `audio/wav` |
+| `GET` | `/api/tts/voices` | available voices |
+| `POST`/`GET` | `/api/sessions` | create/list conversations |
+| `GET` | `/api/sessions/{id}/messages` | conversation history |
 
 ```bash
-./scripts/clean.sh --build   # just dist/coverage
-./scripts/clean.sh --deps    # node_modules + caches
-./scripts/clean.sh --all     # everything generated (keeps git history)
+curl -s http://localhost:8000/api/health | jq
+curl -N -X POST http://localhost:8000/api/chat \
+  -H 'content-type: application/json' \
+  -d '{"messages":[{"role":"user","content":"Namaste, kaise ho?"}]}'
+curl -s -X POST http://localhost:8000/api/tts \
+  -H 'content-type: application/json' \
+  -d '{"text":"Namaste! Main Saathi hoon."}' -o reply.wav
+```
+
+## Project structure
+
+```
+.
+├── apps/
+│   ├── backend/            # FastAPI + faster-whisper + kokoro-onnx
+│   │   ├── app/            # config, api routes, services, schemas, prompts
+│   │   ├── tests/          # pytest suite
+│   │   ├── requirements*.txt
+│   │   └── Dockerfile
+│   └── web/                # Next.js 15 App Router PWA
+│       ├── app/            # routes: /, /chat, /settings, /offline
+│       ├── components/     # ui, chat, pwa, layout
+│       ├── hooks/  lib/    # api client, recorder, health, tts, theme
+│       └── public/         # PWA icons + service worker
+├── scripts/                # setup, dev, check, models, footprint, clean, login
+├── docker/                 # web Dockerfile (api has its own)
+├── docker-compose.yml      # full stack in containers
+├── .models/  .venv/  .cache/  .tools/     # generated, git-ignored
+└── .env.example
 ```
 
 ## Scripts
 
 | Script | What it does |
 | --- | --- |
-| `./scripts/setup.sh` | Install the repo-local toolchain + dependencies |
-| `./scripts/dev-env.sh` | `source` it to put node/pnpm/gh on PATH with in-repo caches |
-| `./scripts/login.sh` | GitHub login with credentials inside `.cache/gh` |
-| `./scripts/footprint.sh` | Audit for anything written outside this folder (`--fix`) |
-| `./scripts/clean.sh` | Wipe generated files; `--all`, `--deps`, `--build`, `--dry-run` |
-| `pnpm dev` | Start the dev server with HMR (exposed on the LAN) |
-| `pnpm build` | Type-check, build for production, generate the service worker |
-| `pnpm preview` | Serve the production build locally |
-| `pnpm typecheck` | Run `tsc -b` across app and config projects |
-| `pnpm test` | Run the Vitest suite once |
-| `pnpm test:watch` | Vitest in watch mode |
-| `pnpm coverage` | Coverage report (`coverage/`) |
-| `pnpm lint` / `pnpm lint:fix` | ESLint over the repo |
-| `pnpm format` / `pnpm format:check` | Prettier write / check |
-| `pnpm check` | Format check → lint → test → build (what CI runs) |
-| `pnpm icons` | Regenerate every PWA icon from `public/logo.svg` |
+| `./scripts/setup.sh` | Install toolchain + Python/Node deps + models (all local) |
+| `./scripts/dev.sh` | Run API + PWA together (`--api-only`, `--web-only`) |
+| `./scripts/check.sh` | Backend lint/compile/tests + web typecheck/build |
+| `./scripts/models.sh` | Download/verify model weights into `.models/` |
+| `./scripts/footprint.sh` | Audit the machine for writes outside this folder |
+| `./scripts/clean.sh` | Reclaim space (`--build`, `--deps`, `--models`, `--all`) |
+| `./scripts/login.sh` | GitHub auth with credentials inside `.cache/gh` |
 
-## Project structure
+## Docker
 
-```
-.
-├── public/                 # Static assets, PWA icons, robots.txt
-├── scripts/
-│   ├── setup.sh            # One-shot local toolchain + deps
-│   ├── dev-env.sh          # PATH / cache bootstrap (source this)
-│   ├── login.sh            # GitHub auth contained in .cache/gh
-│   ├── footprint.sh        # Audits for writes outside this folder
-│   ├── clean.sh            # Reclaims space inside the folder
-│   └── generate-icons.mjs  # logo.svg → icons (sharp)
-├── src/
-│   ├── app/                # App root + router
-│   ├── components/
-│   │   ├── layout/         # AppShell, BottomNav
-│   │   ├── system/         # Theme sync, offline banner, error boundary
-│   │   └── ui/             # Button, Card, Badge, Spinner, icons
-│   ├── hooks/              # useTheme, useOnlineStatus, usePwaInstall
-│   ├── lib/                # cn(), app metadata
-│   ├── pages/              # Route screens
-│   ├── stores/             # Zustand stores (persisted)
-│   ├── styles/             # Tailwind entry + design tokens
-│   └── test/               # Vitest setup
-├── .github/                # CI, issue/PR templates, Dependabot
-└── vite.config.ts          # Vite + Vitest + PWA configuration
+Docker is **not required** for local development, and this machine does not have it
+installed. If you have Docker Desktop / OrbStack:
+
+```bash
+docker compose up --build          # API :8000 + web :3000
+docker compose down --rmi all -v   # removes images, containers, volumes, networks
 ```
 
-## PWA notes
-
-- `vite-plugin-pwa` runs in `generateSW` mode; the manifest lives in
-  [`vite.config.ts`](vite.config.ts) so it is type-checked with the build.
-- Icons are generated from [`public/logo.svg`](public/logo.svg) — edit the SVG and
-  run `pnpm icons`. Regenerate the maskable variant with the same command.
-- The service worker precaches the app shell and runtime-caches images
-  (`CacheFirst`) and `/api/*` (`NetworkFirst`). Tune this in
-  [`vite.config.ts`](vite.config.ts).
-- Local dev is offline-capable too (`devOptions.enabled`), which makes it easy to
-  demo without Wi-Fi.
-
-### Installing during a demo
-
-- **Android / Chrome:** install prompt appears in-app, or menu → *Install app*.
-- **iOS / Safari:** Share → *Add to Home Screen*.
-- **Desktop:** install icon in the address bar.
+> Docker images live in Docker's own VM disk, not inside this folder. After
+> `down --rmi all -v` run `docker system prune -af --volumes` for a full reclaim.
 
 ## Contributing
 
-Read [`CONTRIBUTING.md`](CONTRIBUTING.md). Short version:
+See [`CONTRIBUTING.md`](CONTRIBUTING.md). TL;DR:
 
 ```bash
 git switch -c feat/my-feature
-# ...code...
-pnpm check
-git commit -m "feat: add my feature"
-git push -u origin feat/my-feature
-gh pr create --fill
+./scripts/check.sh
+git commit -m "feat(chat): add typing indicator"
+git push -u origin feat/my-feature && gh pr create --fill
 ```
 
 ## License
 
-[MIT](LICENSE) © Sathi contributors
+[MIT](LICENSE) © Saathi contributors

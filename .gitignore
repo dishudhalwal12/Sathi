@@ -1,27 +1,51 @@
-# Dependencies
-node_modules/
-.pnpm-store/
+# --- Python -----------------------------------------------------------------
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
 
-# Local toolchain (installed by scripts/setup.sh — never committed)
+# --- Backend runtime data (SQLite) -----------------------------------------
+apps/backend/data/
+*.db
+*.db-wal
+*.db-shm
+
+# --- Machine-learning weights & model caches (large, never committed) ------
+.models/
+
+# --- Local toolchain (installed by scripts/setup.sh) -----------------------
 .tools/
 .cache/
+node_modules/
+apps/*/node_modules/
+.pnpm-store/
 
-# Build output
+# --- Next.js ---------------------------------------------------------------
+.next/
+out/
+next-env.d.ts
+apps/web/.next/
+apps/web/out/
+.turbo/
+
+# --- Build output ----------------------------------------------------------
 dist/
 dist-ssr/
-dev-dist/
-*.tsbuildinfo
-
-# Test / coverage
+build/
 coverage/
-.vitest/
 
-# Environment
+# --- Environment -----------------------------------------------------------
 .env
 .env.*
 !.env.example
+!apps/*/.env.example
 
-# Editor / OS
+# --- Editor / OS -----------------------------------------------------------
 .DS_Store
 Thumbs.db
 .idea/
@@ -31,12 +55,12 @@ Thumbs.db
 *.local
 *.swp
 
-# Logs
+# --- Logs ------------------------------------------------------------------
 logs/
 *.log
 npm-debug.log*
 pnpm-debug.log*
 
-# PWA / misc artifacts
-.swc/
+# --- Misc ------------------------------------------------------------------
+*.tsbuildinfo
 stats.html

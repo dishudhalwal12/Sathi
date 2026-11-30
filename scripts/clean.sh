@@ -2,12 +2,12 @@
 # ---------------------------------------------------------------------------
 # Wipe every generated artifact inside this repo.
 #
-#   ./scripts/clean.sh              # build output + caches + node_modules
-#   ./scripts/clean.sh --build      # only dist / coverage
-#   ./scripts/clean.sh --deps       # node_modules + package caches
-#   ./scripts/clean.sh --toolchain  # also remove the local node/pnpm/gh
+#   ./scripts/clean.sh              # build output only
+#   ./scripts/clean.sh --deps       # node_modules + caches + venv
+#   ./scripts/clean.sh --models     # .models/ weights
+#   ./scripts/clean.sh --toolchain  # node / uv / python / gh
 #   ./scripts/clean.sh --all        # everything above (keeps git history)
-#   ./scripts/clean.sh --dry-run    # show what would be removed
+#   ./scripts/clean.sh --dry-run
 #
 # Nothing outside this folder is touched. Tracked files are never deleted.
 # ---------------------------------------------------------------------------
@@ -16,27 +16,26 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
-BUILD=(dist dev-dist coverage stats.html)
-DEPS=(node_modules .cache .vite)
+BUILD=(dist coverage .next apps/web/.next apps/web/out apps/backend/data)
+DEPS=(node_modules apps/web/node_modules .venv .cache .next)
+MODELS=(.models)
 TOOLCHAIN=(.tools)
 
-mode="all"
+mode="build"
 dry_run=0
 for arg in "$@"; do
   case "$arg" in
     --build) mode="build" ;;
     --deps) mode="deps" ;;
+    --models) mode="models" ;;
     --toolchain) mode="toolchain" ;;
     --all) mode="all" ;;
     --dry-run) dry_run=1 ;;
     -h | --help)
-      sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
-    *)
-      echo "Unknown option: $arg (try --help)" >&2
-      exit 1
-      ;;
+    *) echo "Unknown option: $arg" >&2; exit 1 ;;
   esac
 done
 
@@ -44,8 +43,9 @@ targets=()
 case "$mode" in
   build) targets=("${BUILD[@]}") ;;
   deps) targets=("${DEPS[@]}") ;;
+  models) targets=("${MODELS[@]}") ;;
   toolchain) targets=("${TOOLCHAIN[@]}") ;;
-  all) targets=("${DEPS[@]}" "${TOOLCHAIN[@]}" "${BUILD[@]}") ;;
+  all) targets=("${DEPS[@]}" "${MODELS[@]}" "${TOOLCHAIN[@]}" "${BUILD[@]}") ;;
 esac
 
 existing=()
@@ -62,7 +62,7 @@ before=$(du -sk . 2>/dev/null | cut -f1)
 
 echo "Inside $REPO_ROOT, these generated paths will be removed:"
 for t in "${existing[@]}"; do
-  printf '  %-16s %s\n' "$t" "$(du -sh "$t" 2>/dev/null | cut -f1)"
+  printf '  %-32s %s\n' "$t" "$(du -sh "$t" 2>/dev/null | cut -f1)"
 done
 
 if [ "$dry_run" -eq 1 ]; then
@@ -92,5 +92,5 @@ echo
 echo "Cleaned. Reclaimed ~${freed} MB inside this folder."
 echo "Tracked files and git history are untouched."
 echo
-echo "To rebuild from scratch:  ./scripts/setup.sh && source scripts/dev-env.sh && pnpm dev"
-echo "To remove the folder entirely:  drag it to the Bin — nothing else was created."
+echo "Rebuild with:  ./scripts/setup.sh && ./scripts/dev.sh"
+echo "Remove entirely:  drag this folder to the Bin — nothing else was created."

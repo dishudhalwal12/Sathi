@@ -1,12 +1,14 @@
 {
   "recommendations": [
-    "dbaeumer.vscode-eslint",
-    "esbenp.prettier-vscode",
+    "charliermarsh.ruff",
+    "ms-python.python",
+    "ms-python.vscode-pylance",
     "bradlc.vscode-tailwindcss",
-    "ms-vscode.vscode-typescript-next",
-    "vitest.explorer",
-    "redhat.vscode-yaml",
+    "esbenp.prettier-vscode",
+    "dbaeumer.vscode-eslint",
     "github.vscode-pull-request-github",
-    "eamodio.gitlens"
+    "eamodio.gitlens",
+    "redhat.vscode-yaml",
+    "ms-azuretools.vscode-docker"
   ]
 }

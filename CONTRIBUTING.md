@@ -1,40 +1,25 @@
-# Contributing to Sathi
+# Contributing to Saathi
 
-Thanks for building with us. This is a hackathon repo — move fast, but keep the
-main branch green.
+Thanks for building with us. This is a hackathon repo — move fast, but keep `main` green.
 
 ## Setup
 
 ```bash
-./scripts/setup.sh
+./scripts/setup.sh          # everything installs inside this folder
 source scripts/dev-env.sh
-pnpm dev
+./scripts/dev.sh            # API :8000 + PWA :3000
 ```
 
-### This repo is self-contained — keep it that way
+## Layout
 
-Every tool, cache and credential lives inside this folder by design
-(`pnpm-workspace.yaml`, `.npmrc`, `scripts/dev-env.sh`, and the `.tools/bin`
-shims all point at `.cache/`). When you add a tool or dependency:
+| Path | What lives there |
+| --- | --- |
+| `apps/web/` | Next.js 15 PWA (App Router, TypeScript, Tailwind v4) |
+| `apps/backend/` | FastAPI app (routes → services → models), Python 3.12 |
+| `scripts/` | Workspace-local tooling (setup, dev, models, audit, clean) |
+| `.models/` `.venv/` `.cache/` `.tools/` | Generated, git-ignored — never commit |
 
-- Don't run `npm install -g` against a system Node; use `pnpm add -D` or the
-  repo-local prefix.
-- Point any new cache/config env var at `.cache/<tool>` and add it to
-  `scripts/dev-env.sh`.
-- Before pushing tooling changes, run `./scripts/footprint.sh` — it must report
-  **fully self-contained**.
-- Need disk back? `./scripts/clean.sh` (never touches tracked files).
-
-### GitHub login
-
-```bash
-./scripts/login.sh
-```
-
-Credentials are written to `.cache/gh` and git uses a **repo-local** credential
-helper, so `~/.gitconfig` and `~/.config/gh` stay untouched.
-
-## Branching
+## Branching & commits
 
 `main` is protected; never commit directly to it.
 
@@ -45,75 +30,75 @@ helper, so `~/.gitconfig` and `~/.config/gh` stay untouched.
 | `chore/…` | Tooling, deps, docs |
 | `refactor/…` | Behaviour-preserving cleanups |
 
-```bash
-git switch -c feat/onboarding
-```
-
-Keep branches short-lived and rebase on `main` before opening a PR.
-
-## Commit messages
-
-We follow [Conventional Commits](https://www.conventionalcommits.org/):
+[Conventional Commits](https://www.conventionalcommits.org/):
 
 ```
-feat(chat): add typing indicator
-fix(pwa): keep offline banner from flashing on reload
-chore(deps): bump vite
-docs: explain icon generation
+feat(voice): stream TTS while the LLM is still talking
+fix(api): keep /api/health alive when models are missing
+chore(deps): bump faster-whisper
 ```
 
 ## Before you push
 
 ```bash
-pnpm check     # format check + lint + tests + build
+./scripts/check.sh    # backend: ruff + compile + pytest · web: tsc + next build
 ```
 
-If formatting fails, run `pnpm format`. CI runs the same command, so a green
-local run means a green PR.
+CI runs the same gates, so a green local run means a green PR.
 
-## Pull requests
+## Conventions
 
-1. Open a PR against `main` (use `gh pr create --fill`).
-2. Fill in the PR template — what changed, how it was tested, screenshots for UI.
-3. Keep PRs focused; one concern per PR.
-4. Request a review from a teammate; squash-merge once approved and CI is green.
+**Web (TypeScript)**
+- App Router only; routes live in `apps/web/app/`, reusable UI in `components/`.
+- `lib/api.ts` is the single API client — don't `fetch` backend URLs ad-hoc.
+- Strict TypeScript, no `any`; accessible labels/focus rings on every control.
+- Styling: Tailwind utilities + the `saathi` tokens in `app/globals.css`. Use
+  `cn()` for conditional classes.
+- Keep the PWA shell offline-safe: any screen must render with the API down.
 
-## Code conventions
+**Backend (Python)**
+- `routes/` stay thin; logic goes in `services/`.
+- Lazy-load ML models; never block startup on a model download.
+- All settings come from `app/core/config.py` (pydantic-settings, repo-root `.env`).
+- Degrade gracefully: missing models/keys return clear `503`s, never crashes.
+- `ruff check app` must pass; add a pytest next to new behaviour.
 
-- **TypeScript strict** — no `any` in application code; prefer `unknown` + guards.
-- **Components** live in `src/components`, one exported component per file.
-- **Pages** live in `src/pages` and are registered in `src/app/router.tsx` with
-  `lazy` loading.
-- **Design tokens** live in `src/styles/index.css`; use the `sathi-*` colour scale
-  and `Card`/`Button` primitives instead of ad-hoc styles.
-- **State**: local state first, `zustand` stores in `src/stores` for shared state.
-- **Accessibility**: every interactive element needs a label; keep focus styles
-  intact; respect `prefers-reduced-motion`.
-- **Tests**: add a test next to the unit you change (`*.test.tsx`).
+## This repo is self-contained — keep it that way
 
-## Adding a page
+Every tool, cache and credential lives inside this folder (see README). When adding
+a tool or dependency:
+
+- Don't `npm i -g`, don't `pip install` into the system Python, don't write to `~/`.
+- Point any new cache/config env var at `.cache/<tool>` and add it to
+  `scripts/dev-env.sh` (+ the shims in `scripts/setup.sh` if the tool supports it).
+- Run `./scripts/footprint.sh` before pushing tooling changes — it must report
+  **fully self-contained**.
+
+## Adding a screen
 
 ```tsx
-// src/pages/OnboardingPage.tsx
-export function OnboardingPage() {
-  return <div className="animate-slide-up">Hello</div>
+// apps/web/app/companion/page.tsx
+export default function CompanionPage() {
+  return <main className="p-6">…</main>
 }
 ```
 
-```tsx
-// src/app/router.tsx — inside the AppShell children
-{
-  path: 'onboarding',
-  lazy: async () => {
-    const { OnboardingPage } = await import('@/pages/OnboardingPage')
-    return { Component: OnboardingPage }
-  },
-},
+Add navigation in `components/layout/BottomNav.tsx`, and make sure the route works
+offline (cached shell + graceful API failure).
+
+## Adding an API endpoint
+
+1. Schema in `apps/backend/app/schemas/`.
+2. Logic in `apps/backend/app/services/`.
+3. Thin router in `apps/backend/app/api/routes/`, mounted in `app/api/router.py`.
+4. Mirror it in `apps/web/lib/api.ts` with types.
+5. Add a pytest and note it in the README API table.
+
+## GitHub login
+
+```bash
+./scripts/login.sh
 ```
 
-## Adding a PWA capability
-
-- New icons → update `public/logo.svg`, run `pnpm icons`.
-- New offline API route → add a `runtimeCaching` entry in `vite.config.ts`.
-- New manifest field → edit the `manifest` object in `vite.config.ts`
-  (type-checked, so typos fail the build).
+Credentials go to `.cache/gh` and git uses a **repo-local** credential helper, so
+`~/.gitconfig` and `~/.config/gh` stay untouched.

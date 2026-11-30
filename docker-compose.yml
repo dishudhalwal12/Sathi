@@ -1,0 +1,57 @@
+# ---------------------------------------------------------------------------
+# Saathi — full stack in Docker
+#
+#   docker compose up --build          # API :8000 + PWA :3000
+#   docker compose down --rmi all -v   # stop + remove images, containers, volumes
+#
+# Model weights are bind-mounted read-only from ./.models so the huge files
+# stay in this folder instead of being baked into images.
+# ---------------------------------------------------------------------------
+services:
+  api:
+    build:
+      context: ./apps/backend
+      dockerfile: Dockerfile
+    container_name: saathi-api
+    ports:
+      - '8000:8000'
+    environment:
+      DATABASE_URL: sqlite+aiosqlite:///./data/saathi.db
+      API_HOST: 0.0.0.0
+      API_PORT: '8000'
+      CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-google/gemini-2.0-flash-001}
+      STT_MODEL: ${STT_MODEL:-Systran/faster-whisper-small}
+      STT_DEVICE: cpu
+      STT_COMPUTE_TYPE: int8
+      TTS_ENGINE: ${TTS_ENGINE:-kokoro}
+      HF_HOME: /models/huggingface
+      KOKORO_MODEL_PATH: /models/kokoro/kokoro-v1.0.int8.onnx
+      KOKORO_VOICES_PATH: /models/kokoro/voices-v1.0.bin
+    volumes:
+      - ./apps/backend:/app
+      - ./scripts/models.sh:/app/scripts/models.sh:ro
+      - ./apps/backend/data:/app/data
+      - ./.models:/models:ro
+    healthcheck:
+      test: ['CMD', 'python', '-c', 'import urllib.request;urllib.request.urlopen("http://localhost:8000/api/health")']
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000
+    container_name: saathi-web
+    ports:
+      - '3000:3000'
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    depends_on:
+      api:
+        condition: service_healthy

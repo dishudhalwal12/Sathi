@@ -1,0 +1,14 @@
+# Keep the Docker build context small — never ship local toolchains or weights.
+.tools
+.venv
+.models
+.cache
+.git
+node_modules
+**/node_modules
+**/.next
+dist
+coverage
+apps/backend/data
+*.log
+.DS_Store

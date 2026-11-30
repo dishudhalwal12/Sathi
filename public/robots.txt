@@ -1,9 +1,0 @@
-User-agent: *
-Allow: /
-
-# The service worker and build artefacts are not useful to crawlers
-Disallow: /sw.js
-Disallow: /workbox-*.js
-Disallow: /dev-dist/
-
-Sitemap: /sitemap.xml
