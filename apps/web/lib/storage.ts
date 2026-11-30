@@ -11,6 +11,8 @@ export const STORAGE_KEYS = {
   apiBase: "saathi.apiBase",
   checkinPrefix: "saathi.checkin.",
   mockPatients: "saathi.mock.patients",
+  mockDoctors: "saathi.mock.doctors",
+  mockClinicPrefix: "saathi.mock.clinic.",
 } as const;
 
 export function isBrowser(): boolean {

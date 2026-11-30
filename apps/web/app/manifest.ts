@@ -31,6 +31,13 @@ export default function manifest(): MetadataRoute.Manifest {
     ],
     shortcuts: [
       {
+        name: "Clinic workspace",
+        short_name: "Clinic",
+        description: "Open the doctor dashboard.",
+        url: "/doctor",
+        icons: [{ src: "/pwa-192x192.png", sizes: "192x192", type: "image/png" }],
+      },
+      {
         name: "Talk to Saathi",
         short_name: "Talk",
         description: "Start a voice call with the clinic receptionist.",

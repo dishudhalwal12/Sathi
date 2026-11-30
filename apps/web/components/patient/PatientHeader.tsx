@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronDown, Volume2, VolumeX } from "lucide-react";
+import Link from "next/link";
+import { ChevronDown, Stethoscope, Volume2, VolumeX } from "lucide-react";
 
 import { Logo } from "@/components/brand/Logo";
 import { Button } from "@/components/ui/Button";
@@ -30,6 +31,22 @@ export function PatientHeader({
         <Logo />
 
         <div className="flex items-center gap-1.5 sm:gap-2">
+          <Link
+            href="/doctor"
+            className="hidden items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-medium text-ink-secondary transition-colors hover:bg-surface hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink md:inline-flex"
+          >
+            Doctor portal
+            <ChevronDown className="size-3.5 -rotate-90" strokeWidth={1.6} aria-hidden="true" />
+          </Link>
+          <Link
+            href="/doctor"
+            aria-label="Open the doctor portal"
+            title="Doctor portal"
+            className="grid size-9 place-items-center rounded-full text-ink-secondary transition-colors hover:bg-surface hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink md:hidden"
+          >
+            <Stethoscope className="size-[17px]" strokeWidth={1.6} aria-hidden="true" />
+          </Link>
+
           {hydrated && patient ? (
             <button
               type="button"

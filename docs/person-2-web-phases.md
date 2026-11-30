@@ -5,7 +5,7 @@
 walk-in QR check-in (`/checkin/[doctorId]`).
 **Source of truth:** `SAATHI_PRD_TRD.txt` §1, §2, §5 + the accepted review changes in
 `PRD_REVIEW_v2.md` / `PRD_REVIEW_v3.md`.
-**Branch:** `feat/web-clinic-phase2` (stacked on `feat/web-clinic-phase1`; one commit
+**Branch:** `feat/web-clinic-phase3` (stacked on `feat/web-clinic-phase2`; one commit
 per phase, merged after the phase exit criteria below pass).
 
 The build is split into four phases. Every phase leaves `main` buildable and every phase
@@ -103,46 +103,57 @@ Cut list: WS slips → keep text path; audio queue slips → single-clip playbac
 
 ## 3. Phase 3 — Doctor Dashboard
 
-**Current phase.**
+**Complete.** (One commit: `feat/web-clinic-phase3`.)
 
-**Goal:** the Wispr-style clinic workspace, fed by real (or mock) dashboard data.
+**Goal:** the Wispr-style clinic workspace, fed by mock now and the same typed client live.
 
 Deliverables:
-- `/doctor` entry: 1-click demo clinics (Dr. Mahesh — TOKEN, Dr. Nishant — APPOINTMENT)
-  plus clinic registration with the TOKEN/APPOINTMENT toggle.
-- `/doctor/(workspace)` shell: 220px sidebar (Live Queue, Appointments, Patients & Calls,
-  Walk-In QR, Clinic Settings), greeting, availability toggle, right KPI rail with
-  Newsreader metrics.
-- Live Queue: now-serving bar, elapsed token timer, `Call Next Token`, online vs walk-in
-  badges, symptoms summary, status actions.
-- Appointments: day grid of 30-minute slots, booked/available states, date paging.
-- Patients & Calls: search by name/phone/`SAATHI-XXXX`, visit history, saved transcript,
-  emergency badge on triggered calls.
-- Walk-In QR: scannable QR to `/checkin/{id}`, printable poster.
-- Clinic Settings: hours, fee, average consult, booking mode, accepting-bookings toggle.
+- [x] `/doctor` entry: 1-click demo clinics (Dr. Mahesh — TOKEN, Dr. Nishant — APPOINTMENT)
+      plus clinic registration with the TOKEN/APPOINTMENT toggle.
+- [x] `/doctor` workspace shell: 220px sidebar (Live Queue, Appointments, Patients & Calls,
+      Walk-In QR, Clinic Settings), greeting, availability toggle, right KPI rail with
+      Newsreader metrics. Mobile gets a compact top bar and short tab labels.
+- [x] Live Queue: now-serving bar, `called_at` chair timer, `Call next token`, online vs
+      walk-in badges, symptoms summary, status pills, emergency badge.
+- [x] Appointments: date paging, 30-minute slot grid, booked/open/in-chair states.
+- [x] Patients & Calls: debounced search by name/phone/`SAATHI-XXXX`, visit history, saved
+      transcripts, emergency badge.
+- [x] Walk-In QR: QR to `/checkin/{id}`, printable poster (print-only CSS), copy/open link.
+- [x] Clinic Settings: hours, fee, average consult, booking mode, working days; availability
+      switch in the header. Mock state persists across reloads.
+- [x] 5s dashboard polling with stale-poll protection; state survives refresh.
 
 Exit criteria:
-- Demo login → queue → call next → patient sees the new token (Phase 4 polling/SSE).
-- Transcript search returns the seeded call; empty/loading/error states all render.
+- [x] Demo login → queue → call next advances from #03 to #04, timer resets, reload keeps it.
+- [x] Transcript search returns the seeded call; empty/loading/error states render.
+- [x] Mobile 390px has no horizontal overflow; all five tabs reachable.
+- [x] Printable QR poster verified under print media.
+
+The Walk-In QR target route was pulled forward from Phase 4 (see below) so the poster is
+not a dead link.
 
 ---
 
-## 4. Phase 4 — Walk-In PWA + Integration & Polish
+## 4. Phase 4 — Integration & Polish
 
-**Goal:** finish the third surface and make the whole thing judge-proof.
+**In progress.** The check-in route was shipped early with Phase 3 to make the doctor QR
+poster functional; remaining work is integration and hardening.
 
 Deliverables:
-- `/checkin/[doctorId]`: clinic header with live "Now serving", name/phone/reason form,
-  giant serif ticket, `SAATHI-XXXX`, 10s polling, offline retry queue, localStorage ticket.
-- Doctor queue freshness: poll 5s (SSE only if Person 1 ships it), optimistic call-next.
-- Responsive pass at 360/390/768/1024/1440; mobile bottom nav where needed.
-- A11y pass: reduced motion, focus-visible, dialog focus trap, `aria-live`, labels,
-  contrast spot-check of every text/background pair.
-- Error taxonomy: offline, backend warming up, mic denied, TTS unavailable, 409 slot taken.
-- PWA: manifest, service worker, install prompt, offline page, icons.
-- Tests: Vitest/RTL for formatters + auth validation + booking card; Playwright smoke for
-  `/`, auth, doctor demo login, check-in.
-- Demo readiness: 3-minute script, seeded data checklist, `README` runbook, deck screens.
+- [x] `/checkin/[doctorId]`: clinic header with live "Now serving", name/phone/reason form,
+      giant serif token or slot, `SAATHI-XXXX`, 10s polling, localStorage ticket.
+- [x] Walk-in check-in writes into the same mock clinic queue the doctor dashboard polls.
+- [ ] Offline retry queue for the check-in POST (ticket currently cached, submission is not
+      retried when the network returns).
+- [~] Doctor queue freshness: 5s polling is in; SSE only if Person 1 ships it.
+- [x] Responsive pass at 390/768/1024/1440 for all three surfaces (360px still to spot-check).
+- [x] A11y baseline: reduced motion, focus-visible, dialog focus trap, `aria-live`, labels,
+      contrast-checked tokens.
+- [ ] Full error taxonomy pass against live endpoints (409, 503, expired ticket, dropped WS).
+- [x] PWA: manifest, service worker, offline page, icons.
+- [ ] Tests committed to the repo: Vitest/RTL for formatters/validation; Playwright smoke.
+- [ ] `docker compose up --build` with no keys → all three routes usable.
+- [ ] Demo readiness: 3-minute script, seeded data checklist, README runbook, deck screens.
 
 Exit criteria:
 - `docker compose up --build` with no keys → all three routes usable.
@@ -159,5 +170,6 @@ Exit criteria:
 | Fonts/network unavailable at build | All four fonts are self-hosted woff2 (OFL 1.1) with explicit unicode-ranges; the build makes no network calls. |
 | ws URL breaks on tunnel | `getWsUrl()` derives from `NEXT_PUBLIC_WS_URL` → API base → current host, with `wss` on https. |
 | Phase 2 slips | Text path is first-class in Phase 1 and works without a mic; demo can run text-only. |
+| Person 1 backend lands late | `/doctor` and `/checkin` are fully demoable in mock mode; live mode is typed and fails gracefully. The honest status is tracked in [`prd-status.md`](prd-status.md). |
 | Doctor dashboard overruns | Cut order: settings → appointments grid → transcript search; queue + KPIs stay. |
 | Judge sees unbuilt route | Until Phase 3/4 ships, patient header does not link to `/doctor`; no dead links. |

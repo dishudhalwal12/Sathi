@@ -65,6 +65,7 @@ export interface Booking {
   attendee_name?: string | null;
   booked_at?: string;
   checked_in_at?: string | null;
+  called_at?: string | null;
   created_at: string;
 }
 
@@ -169,6 +170,8 @@ export interface AppointmentSlot {
   time: string;
   status: "available" | "booked";
   patient_name?: string | null;
+  /** Set when the booked patient is currently in the chair. */
+  in_progress?: boolean;
 }
 
 export interface AppointmentsResponse {
@@ -197,7 +200,13 @@ export interface OnboardDoctorInput {
 export type AvailabilityPatch = Partial<
   Pick<
     Doctor,
-    "is_accepting_bookings" | "open_time" | "close_time" | "booking_mode" | "consultation_fee"
+    | "is_accepting_bookings"
+    | "open_time"
+    | "close_time"
+    | "booking_mode"
+    | "consultation_fee"
+    | "avg_consult_minutes"
+    | "working_days"
   >
 >;
 
@@ -206,6 +215,7 @@ export interface PatientSearchResponse {
     patient: Pick<Patient, "id" | "full_name" | "user_code" | "phone" | "last_city">;
     last_visit: string | null;
     visit_count: number;
+    bookings: Booking[];
     transcripts: CallTranscript[];
   }>;
 }
@@ -232,7 +242,8 @@ export interface CheckinInput {
 export interface CheckinTicket {
   user_code: string;
   patient_id: string;
-  token_number: number;
+  /** Null for appointment-mode walk-ins, where the slot is the ticket. */
+  token_number: number | null;
   current_serving_token: number;
   estimated_wait_mins: number;
   booking: BookingConfirmation;

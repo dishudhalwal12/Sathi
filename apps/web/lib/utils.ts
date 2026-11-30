@@ -148,3 +148,51 @@ export function detectLanguage(text: string): "hi" | "en" | "hi-en" {
   if (romanHindi) return "hi-en";
   return "en";
 }
+
+/* -------------------------------------------------------------------------- */
+/*  IST dates for the clinic workspace                                        */
+/* -------------------------------------------------------------------------- */
+
+/** YYYY-MM-DD in Asia/Kolkata regardless of the browser timezone. */
+export function istDateString(date: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const get = (type: string): string => parts.find((part) => part.type === type)?.value ?? "00";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+export function addDaysToIso(dateIso: string, days: number): string {
+  const base = new Date(`${dateIso}T12:00:00+05:30`);
+  base.setUTCDate(base.getUTCDate() + days);
+  return istDateString(base);
+}
+
+/** "Monday, 30 November" in IST. */
+export function formatLongDate(dateIso?: string | null): string {
+  const date = dateIso ? new Date(`${dateIso}T00:00:00+05:30`) : new Date();
+  if (Number.isNaN(date.getTime())) return dateIso ?? "";
+  return new Intl.DateTimeFormat("en-IN", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "Asia/Kolkata",
+  }).format(date);
+}
+
+/** "Good morning / afternoon / evening" by IST clock. */
+export function greetingForNow(): string {
+  const hour = Number(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata",
+      hour: "2-digit",
+      hour12: false,
+    }).format(new Date()),
+  );
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
