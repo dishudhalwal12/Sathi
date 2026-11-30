@@ -1,5 +1,12 @@
 # SAATHI — PRD status & phase tracking
 
+> **Phase 4 update (2026-11-30):** the clinic backend, real LLM tool calling, real
+> faster-whisper/Kokoro models and the zero-key Docker stack are now merged to `main`
+> (PR #5, `8a3a30a`). See [`phase-4-verification.md`](phase-4-verification.md) for the
+> evidence. The earlier "backend missing" rows below are historical; the remaining gaps are
+> the landing-page hand-off, production doctor auth/rate limits, voice latency tuning and the
+> spare-laptop tunnel test.
+
 **As of:** 2026-11-30 · **Integration branch:** `main` (Phase 3 + `docs/build-plans` merged)
 **Sources:** `SAATHI_PRD_TRD.txt`, `PRD_REVIEW_v2.md`, `PRD_REVIEW_v3.md`, and a direct audit
 of `apps/web/`, `apps/backend/`, `docker-compose.yml` and the repo root.
