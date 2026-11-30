@@ -1,0 +1,516 @@
+# 1. Technical Research Summary (Open-Source Hindi + English Voice Stack)
+
+| Layer | Selected Tool | License | Why This Won (Verified Benchmarks & Constraints) |
+| --- | --- | --- | --- |
+| **STT** *(Voice → Text)* | **`faster-whisper`** (`large-v3-turbo` on host / `small` int8 in CPU Docker) + **Silero VAD** | MIT | Best open-source accuracy for **Hindi, English, and code-mixed Hinglish** with automatic language detection and low-latency streaming segmentation. |
+| **TTS — Primary Expressive** *(Text → Voice)* | **`maya-research/Veena`** (3B Llama + 24 kHz SNAC codec, 4-bit quantized) | Apache 2.0 | Purpose-built for **natural, human-like Hindi, English, and Hinglish** (MOS 4.2/5.0, natural cadence/breathing, 4 studio voices: `kavya`, `agastya`, `maitri`, `vinaya`). Use on your production host (`TTS_ENGINE=veena`). |
+| **TTS — CPU / Docker-Safe** *(Text → Voice)* | **`kokoro-onnx`** (Kokoro-82M v1.0, ~92 MB quantized ONNX + `espeak-ng`) | Apache 2.0 | Runs in ~150 ms on **pure CPU** inside any judge's Docker container with zero GPU, supporting both English and Hindi (`hf_alpha`, `hf_beta`, `hm_omega`, `hm_psi`). *(Rejected Piper Hindi because its Hindi voices are CC-BY-NC-SA non-commercial.)* |
+| **LLM + Tool Calling** | **OpenRouter API** (`google/gemini-2.5-flash` or `deepseek/deepseek-chat-v3-0324`) via standard `openai` SDK | Commercial API (Optional) | Fast reasoning + reliable JSON tool calling for receptionist booking. If `OPENROUTER_API_KEY` is omitted during judge Docker testing, backend automatically uses a deterministic local receptionist engine so `docker compose up` **never fails without keys**. |
+| **Backend Architecture** | **Single Unified Python FastAPI Server** (`apps/backend`) | MIT | One backend serves REST APIs + WebSocket voice pipeline (`/ws/voice`) + DB access. Eliminates multi-service networking bugs in a 4-hour build. |
+| **Frontend Architecture** | **Single Unified Next.js 15 App** (`apps/web`) with 3 route modules | MIT | One codebase, shared TypeScript types, one Docker container, three clean experiences: `/` (Patient Voice PWA), `/doctor` (Doctor Dashboard), `/checkin/[doctorId]` (Walk-In QR Queue). |
+| **Database** | **PostgreSQL 16** (Supabase Cloud in production; local seeded Postgres container in `docker-compose.yml`) | PostgreSQL | Identical SQL schema via `DATABASE_URL`. Zero setup friction for judges; instant cloud sync for production. |
+
+---
+
+# 2. MASTER PRD + TRD — SAATHI
+
+```markdown
+# SAATHI — Product & Technical Requirements Document (PRD + TRD)
+
+## 0. EXECUTIVE CONTEXT & TEAM OWNERSHIP
+Build **Saathi**, a voice-first multilingual AI clinic receptionist and unified queue platform for Indian healthcare clinics.
+
+### Team Division of Responsibilities
+- **Person 1 (Backend, Database, Voice Pipeline & DevOps):**
+  - Owns `database/`, `apps/backend/`, `docker-compose.yml`, `.env.example`, Supabase Cloud connection, `faster-whisper` STT, `Veena` / `kokoro-onnx` TTS, OpenRouter LLM tool-calling agent, and ngrok/server deployment.
+- **Person 2 (Frontend UI/UX — Unified Web App):**
+  - Owns `apps/web/` (Next.js 15 App Router + TypeScript + Tailwind CSS) covering all three interfaces:
+    1. Patient Voice PWA (`/`)
+    2. Doctor Dashboard (`/doctor`)
+    3. Offline Walk-In QR Check-In PWA (`/checkin/[doctorId]`)
+
+### Hard Hackathon Compliance Rules (NON-NEGOTIABLE)
+1. **Zero-Key Startup:** Running `docker compose up --build` with NO `.env` edits and NO API keys MUST boot all services cleanly to `http://localhost:3000` with pre-seeded doctors, working voice STT/TTS, and working booking flows.
+2. **No Login Wall on Main Screen:** Opening `/` must immediately show the Patient Voice interface (Ask/Call orb + bottom text input).
+3. **Zero Third-Party Bloat:** Do NOT integrate WhatsApp/Baileys, Twilio, or unnecessary SDKs.
+4. **300+ Lines Original Code:** Clean, modular, production-grade code across frontend and backend.
+
+---
+
+## 1. REPOSITORY & MONOREPO FOLDER STRUCTURE
+Create this exact directory structure:
+
+```text
+saathi/
+├── docker-compose.yml
+├── .env.example
+├── README.md
+├── database/
+│   └── init.sql                        # Complete Postgres/Supabase schema + seed data
+├── apps/
+│   ├── backend/                        # PERSON 1: Unified FastAPI + Voice Pipeline
+│   │   ├── Dockerfile
+│   │   ├── requirements.txt
+│   │   └── app/
+│   │       ├── main.py                 # FastAPI app, CORS, router mounts, lifespan model loader
+│   │       ├── config.py               # Pydantic settings (DATABASE_URL, OPENROUTER_API_KEY, TTS_ENGINE, etc.)
+│   │       ├── db.py                   # Async SQLAlchemy + asyncpg engine & session
+│   │       ├── models.py               # ORM models matching database/init.sql
+│   │       ├── schemas.py              # Pydantic request/response DTOs
+│   │       ├── routers/
+│   │       │   ├── patients.py         # /api/patients (signup, login, profile, history)
+│   │       │   ├── doctors.py          # /api/doctors (onboarding, list, availability, QR, queue controls)
+│   │       │   ├── bookings.py         # /api/bookings (appointments, tokens, walk-in checkin, status updates)
+│   │       │   └── voice.py            # WebSocket /ws/voice + POST /api/chat/text
+│   │       └── voice/
+│   │           ├── stt.py              # faster-whisper wrapper (Hindi + English + Hinglish)
+│   │           ├── tts.py              # Pluggable TTS: VeenaProvider (Apache 2.0) & KokoroOnnxProvider (Apache 2.0)
+│   │           ├── tools.py            # Scoped DB tools for LLM (search_doctors, check_slots, book_appointment, get_patient_history)
+│   │           └── agent.py            # OpenRouter LLM receptionist + deterministic zero-key fallback
+│   └── web/                            # PERSON 2: Unified Next.js 15 App
+│       ├── Dockerfile
+│       ├── package.json
+│       ├── next.config.ts
+│       ├── tailwind.config.ts
+│       └── src/
+│           ├── app/
+│           │   ├── layout.tsx          # Inter + Newsreader + JetBrains Mono fonts, alabaster canvas
+│           │   ├── globals.css
+│           │   ├── page.tsx            # ROUTE 1: Patient Voice PWA (/)
+│           │   ├── doctor/
+│           │   │   └── page.tsx        # ROUTE 2: Doctor Dashboard (/doctor)
+│           │   └── checkin/
+│           │       └── [doctorId]/
+│           │           └── page.tsx    # ROUTE 3: Offline Walk-In QR PWA (/checkin/[doctorId])
+│           ├── components/
+│           │   ├── patient/
+│           │   │   ├── VoiceOrb.tsx            # Central circular Ask/Call button + audio waveform ring
+│           │   │   ├── PatientAuthModal.tsx    # Returning (Name/Mobile/UserID) + New User (Name/Mobile -> auto UserID)
+│           │   │   ├── TranscriptFeed.tsx      # Collapsible live transcript + booking confirmation card
+│           │   │   └── TextInputBar.tsx        # Bottom text input + send + "Use Wispr Flow app for best results"
+│           │   ├── doctor/
+│           │   │   ├── Sidebar.tsx             # Wispr-inspired slim alabaster left nav
+│           │   │   ├── QueueView.tsx           # Today's Live Queue + Token Timer + "Now Serving / Next"
+│           │   │   ├── CalendarView.tsx        # Appointment slots calendar grid
+│           │   │   ├── PatientSearch.tsx       # Search patients + view AI call transcripts
+│           │   │   ├── DoctorOnboarding.tsx    # Clinic setup + TOKEN vs APPOINTMENT mode toggle + Demo Login
+│           │   │   └── ClinicQRCard.tsx        # Printable/downloadable QR pointing to /checkin/[doctorId]
+│           │   └── shared/
+│           │       └── BookingCard.tsx         # Clean confirmation card (Doctor, Time/Token #, Address)
+│           └── lib/
+│               ├── api.ts              # Typed REST client pointing to NEXT_PUBLIC_API_URL
+│               ├── audio.ts            # MediaRecorder / WebAudio PCM capture + streaming audio playback + mute toggle
+│               └── storage.ts          # localStorage cache for patient session (user_id, name, phone, cached history)
+
+```
+
+---
+
+## 2. VISUAL DESIGN SYSTEM (STRICT ANTI-AI-SLOP SPECIFICATION)
+
+The UI MUST closely mimic the clean, calm, editorial desktop aesthetic of **Wispr Flow**:
+
+### Color Tokens (`tailwind.config.ts` & `globals.css`)
+
+* **Outer App Shell / Sidebar Background:** `#F7F6F3` (warm alabaster)
+* **Primary Elevated Card / Main Canvas:** `#FFFFFF` (pure white)
+* **Subtle Inner Surface / Secondary Card:** `#F4F3EF`
+* **Active Nav Pill Background:** `#EAE8E2`
+* **Hairline Borders:** `1px solid #E6E4DD`
+* **Primary Ink:** `#18181B` (deep charcoal — also used for primary solid buttons)
+* **Secondary Ink:** `#6E6C68` (warm neutral gray)
+* **Muted / Micro-label Ink:** `#8E8B85`
+* **Status Accents (Muted, Tasteful Only):**
+* Live / Active Voice / Available: `#166534` text on `#ECFDF3` pill
+* Token Waiting / Pending: `#3F3F46` text on `#F4F4F5` pill
+* Offline QR Badge: `#1E3A8A` text on `#EFF6FF` pill
+* **FORBIDDEN:** NO orange accents anywhere, NO purple/blue neon gradients, NO glassmorphism rainbow glows, NO emojis in UI labels/headings/buttons.
+
+
+
+### Typography
+
+* **UI Sans (`--font-sans`):** `Inter` (weights 400, 500, 600) — clean headings (`-0.02em` tracking) and body text.
+* **Editorial Serif (`--font-serif`):** `Newsreader` (weight 400/500) — used exclusively for large numeric KPIs (e.g., `14` patients today, `#07` current token, `12m` avg wait) on right-rail metric cards, matching the editorial look.
+* **Mono Micro-labels (`--font-mono`):** `JetBrains Mono` (11px, uppercase, `0.06em` tracking, `#8E8B85`) for section headers like `TODAY'S QUEUE`, `POWERED BY SAATHI VOICE`, `LIVE TRANSCRIPT`.
+
+### Iconography & Components
+
+* Use **`lucide-react`** exclusively with `strokeWidth={1.6}` and `size={16}` or `18`.
+* Card border radius: `16px` (`rounded-2xl`) for main containers, `12px` (`rounded-xl`) for inner cards, `9999px` (`rounded-full`) for pills and the central Voice Orb.
+* Shadows: Minimal hairline borders over heavy drop shadows (`shadow-[0_1px_2px_rgba(0,0,0,0.03)]`).
+
+---
+
+## 3. DATABASE SCHEMA (`database/init.sql`)
+
+Compatible with both **Supabase Cloud (PostgreSQL)** and **Docker local PostgreSQL 16**.
+
+```sql
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+-- 1. PATIENTS TABLE
+CREATE TABLE IF NOT EXISTS patients (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_code VARCHAR(20) UNIQUE NOT NULL,        -- e.g. 'SAATHI-4821' (human-friendly User ID)
+    full_name VARCHAR(120) NOT NULL,
+    phone VARCHAR(20) NOT NULL,
+    preferred_lang VARCHAR(10) DEFAULT 'hi-en',
+    last_city VARCHAR(80),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(phone, full_name)
+);
+
+-- 2. DOCTORS TABLE
+CREATE TABLE IF NOT EXISTS doctors (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email VARCHAR(150) UNIQUE NOT NULL,
+    full_name VARCHAR(120) NOT NULL,
+    clinic_name VARCHAR(160) NOT NULL,
+    specialization VARCHAR(100) NOT NULL,         -- 'General Physician', 'Dentist', 'Cardiologist', 'Dermatologist', 'Pediatrician'
+    city VARCHAR(80) NOT NULL,
+    pincode VARCHAR(12) NOT NULL,
+    address TEXT NOT NULL,
+    google_maps_url TEXT,
+    consultation_fee INT DEFAULT 500,
+    booking_mode VARCHAR(20) NOT NULL CHECK (booking_mode IN ('TOKEN', 'APPOINTMENT')),
+    working_days TEXT[] DEFAULT ARRAY['Mon','Tue','Wed','Thu','Fri','Sat'],
+    open_time TIME NOT NULL DEFAULT '09:00',
+    close_time TIME NOT NULL DEFAULT '18:00',
+    avg_consult_minutes INT DEFAULT 15,
+    is_accepting_bookings BOOLEAN DEFAULT TRUE,
+    current_serving_token INT DEFAULT 0,          -- Incremented by doctor on dashboard
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 3. BOOKINGS TABLE (Unified for both TOKEN and APPOINTMENT modes, Online Voice + Offline QR)
+CREATE TABLE IF NOT EXISTS bookings (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    patient_id UUID NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+    doctor_id UUID NOT NULL REFERENCES doctors(id) ON DELETE CASCADE,
+    booking_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    booking_type VARCHAR(20) NOT NULL CHECK (booking_type IN ('TOKEN', 'APPOINTMENT')),
+    source VARCHAR(20) NOT NULL CHECK (source IN ('ONLINE_VOICE', 'ONLINE_TEXT', 'OFFLINE_QR')),
+    token_number INT,                             -- Sequential per doctor per day (1, 2, 3...) for TOKEN mode
+    slot_time TIME,                               -- Scheduled slot for APPOINTMENT mode
+    symptoms_summary TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'CONFIRMED' CHECK (status IN ('CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED')),
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_bookings_doctor_date ON bookings(doctor_id, booking_date);
+CREATE INDEX IF NOT EXISTS idx_bookings_patient ON bookings(patient_id);
+
+-- 4. CALL TRANSCRIPTS TABLE (Saved for Doctor Dashboard history)
+CREATE TABLE IF NOT EXISTS call_transcripts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    patient_id UUID NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+    doctor_id UUID REFERENCES doctors(id) ON DELETE SET NULL,
+    booking_id UUID REFERENCES bookings(id) ON DELETE SET NULL,
+    messages JSONB NOT NULL DEFAULT '[]'::jsonb,  -- [{role: 'user'|'assistant', text: '...', lang: 'hi'|'en', ts: '...'}]
+    summary TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- SEED DATA (6 realistic Indian doctors across Jaipur & Delhi so judges can test immediately)
+INSERT INTO doctors (id, email, full_name, clinic_name, specialization, city, pincode, address, booking_mode, open_time, close_time, avg_consult_minutes, consultation_fee, current_serving_token)
+VALUES
+  ('11111111-1111-1111-1111-111111111101', 'dr.mahesh@saathi.demo', 'Dr. Mahesh Sharma', 'Sharma Family Clinic', 'General Physician', 'Jaipur', '302001', 'MI Road, Near Panch Batti, Jaipur', 'TOKEN', '09:00', '20:00', 10, 300, 3),
+  ('11111111-1111-1111-1111-111111111102', 'dr.nishant@saathi.demo', 'Dr. Nishant Kothari', 'Kothari Dental Studio', 'Dentist', 'Jaipur', '302015', 'Tonk Road, Malviya Nagar, Jaipur', 'APPOINTMENT', '10:00', '19:00', 30, 500, 0),
+  ('11111111-1111-1111-1111-111111111103', 'dr.priya@saathi.demo', 'Dr. Priya Verma', 'Verma Heart & Care', 'Cardiologist', 'Jaipur', '302018', 'Vaishali Nagar, Jaipur', 'APPOINTMENT', '10:00', '17:00', 20, 800, 0),
+  ('11111111-1111-1111-1111-111111111104', 'dr.arjun@saathi.demo', 'Dr. Arjun Mehta', 'Mehta Skin Clinic', 'Dermatologist', 'Delhi', '110001', 'Connaught Place, Block B, New Delhi', 'APPOINTMENT', '10:00', '18:00', 20, 700, 0),
+  ('11111111-1111-1111-1111-111111111105', 'dr.sunita@saathi.demo', 'Dr. Sunita Rao', 'Rao General Hospital', 'General Physician', 'Delhi', '110016', 'Hauz Khas, New Delhi', 'TOKEN', '08:30', '21:00', 10, 400, 5),
+  ('11111111-1111-1111-1111-111111111106', 'dr.kabir@saathi.demo', 'Dr. Kabir Jain', 'Jain Child Care', 'Pediatrician', 'Jaipur', '302004', 'Raja Park, Jaipur', 'TOKEN', '09:00', '19:00', 12, 450, 2)
+ON CONFLICT (email) DO NOTHING;
+
+```
+
+---
+
+## 4. BACKEND ARCHITECTURE & VOICE PIPELINE (PERSON 1)
+
+### 4.1 Environment Configuration (`apps/backend/app/config.py` & `.env.example`)
+
+```env
+DATABASE_URL=postgresql+asyncpg://saathi:saathi@db:5432/saathi
+# For Supabase Cloud in production, replace with:
+# DATABASE_URL=postgresql+asyncpg://postgres.<ref>:<password>@[aws-0-ap-south-1.pooler.supabase.com:6543/postgres](https://aws-0-ap-south-1.pooler.supabase.com:6543/postgres)
+
+OPENROUTER_API_KEY=                    # Optional: if empty, uses built-in deterministic receptionist
+OPENROUTER_MODEL=google/gemini-2.5-flash
+
+WHISPER_MODEL=small                    # Use 'large-v3-turbo' on Mac/GPU host; 'small' int8 for CPU Docker
+WHISPER_DEVICE=cpu                     # 'cpu' or 'cuda'
+
+TTS_ENGINE=kokoro                      # 'kokoro' (CPU Docker-safe) or 'veena' (Expressive Hindi/Hinglish on GPU/Apple Silicon)
+VEENA_SPEAKER=kavya                    # kavya | agastya | maitri | vinaya
+KOKORO_VOICE_EN=af_heart
+KOKORO_VOICE_HI=hf_alpha
+
+NEXT_PUBLIC_API_URL=http://localhost:8000
+NEXT_PUBLIC_WS_URL=ws://localhost:8000
+
+```
+
+### 4.2 Voice Pipeline Modules (`apps/backend/app/voice/`)
+
+1. **`stt.py` (`FasterWhisperSTT`):**
+* Loads `faster_whisper.WhisperModel(WHISPER_MODEL, device=WHISPER_DEVICE, compute_type="int8")`.
+* Accepts WebM/Opus or PCM 16 kHz audio bytes from the browser, converts via `av`/`ffmpeg` in memory (no temp file leaks), runs `vad_filter=True` (Silero VAD built into `faster-whisper`), and returns `{ "text": str, "language": "hi" | "en" }`.
+
+
+2. **`tts.py` (`TTSManager`):**
+* Implements an abstract `synthesize(text: str, lang: str) -> bytes` returning 24 kHz WAV bytes.
+* **`VeenaTTSProvider` (`TTS_ENGINE=veena`):** Loads `maya-research/Veena` (Apache 2.0, 4-bit quantized) + `SNAC` 24 kHz decoder. Synthesizes Hindi, English, and code-mixed Hinglish natively with human breathing/prosody using speaker `kavya`.
+* **`KokoroOnnxProvider` (`TTS_ENGINE=kokoro`):** Uses `kokoro-onnx` (`kokoro-v1.0.onnx` + `voices-v1.0.bin`, Apache 2.0). Automatically switches between `KOKORO_VOICE_HI` when Devanagari/Hindi is detected and `KOKORO_VOICE_EN` for English. Pre-downloads ONNX weights during Docker build or startup into `/app/models/`.
+
+
+3. **`tools.py` (Strictly Scoped Security Tooling):**
+* Every tool receives `patient_id` from the authenticated WebSocket/HTTP session—**NEVER** from LLM user arguments (prevents ID enumeration / privacy leaks).
+* **Tool 1: `get_patient_history(patient_id)**` → Returns the active patient's last 5 bookings and doctor names.
+* **Tool 2: `search_doctors(city: str | None, specialization: str | None, booking_mode: str | None)** → Returns up to 3 matching doctors who have `is_accepting_bookings = TRUE`, including their `booking_mode`, `open_time`, `close_time`, `consultation_fee`, and current queue length.
+* **Tool 3: `check_availability(doctor_id: str, date: str)**` →
+* If `booking_mode == 'TOKEN'`: Checks if current IST time is within `[open_time, close_time]` (or returns next opening time), and returns `next_token_number = MAX(token_number) + 1` + estimated wait `(next_token - current_serving_token) * avg_consult_minutes`.
+* If `booking_mode == 'APPOINTMENT'`: Generates 30-minute slots between `open_time` and `close_time` excluding already booked slots for `date`.
+
+
+* **Tool 4: `create_booking(patient_id, doctor_id, date, slot_time, symptoms_summary, source)**` → Atomically inserts into `bookings` (assigning sequential `token_number` if `TOKEN` mode, or `slot_time` if `APPOINTMENT` mode) and returns the full confirmation payload.
+
+
+4. **`agent.py` (`SaathiReceptionistAgent`):**
+* **System Prompt:**
+* Role: Warm, concise Indian clinic receptionist named **Saathi**.
+* Language rule: Mirror the patient's language (Hindi, English, or natural Hinglish). Keep spoken replies under 2–3 short sentences so TTS latency stays low.
+* Medical guardrail: NEVER diagnose diseases or prescribe medicines. If symptoms indicate an emergency (chest pain, severe breathing difficulty, heavy bleeding, unconsciousness), immediately instruct the caller to dial **108 / 112** or go to the nearest ER.
+* Booking workflow: Greet by name (mention last doctor if returning) → ask symptom & city (if not provided by geolocation) → call `search_doctors` → read out top 1–2 matches with fee & mode (Token vs Appointment) → ask confirmation → call `create_booking` → speak the Token # or Slot Time clearly.
+
+
+* **Zero-Key Fallback:** If `OPENROUTER_API_KEY` is blank, runs a clean deterministic state machine (Greeting → Symptom/City match via `search_doctors` → Confirm → `create_booking`) so judges get a real end-to-end voice booking without keys.
+
+
+
+### 4.3 REST & WebSocket API Contract
+
+* **Patients:**
+* `POST /api/patients/signup` → Body: `{ full_name, phone }` → Returns `{ id, user_code, full_name, phone }` (generates `SAATHI-XXXX`).
+* `POST /api/patients/login` → Body: `{ full_name, phone, user_code }` → Verifies match, returns patient profile + recent bookings.
+* `GET /api/patients/{patient_id}/history` → Returns bookings + transcripts.
+
+
+* **Doctors:**
+* `POST /api/doctors/onboard` → Creates doctor profile (or returns existing by email).
+* `POST /api/doctors/demo-login` → Returns Dr. Mahesh Sharma (`TOKEN` mode) or Dr. Nishant Kothari (`APPOINTMENT` mode) for 1-click judge testing.
+* `GET /api/doctors/{doctor_id}/dashboard` → Returns today's bookings (online + offline), KPI stats, current serving token, availability flag.
+* `PATCH /api/doctors/{doctor_id}/availability` → Toggle `is_accepting_bookings`, update `open_time`/`close_time` or `booking_mode`.
+* `POST /api/doctors/{doctor_id}/queue/next` → Increments `current_serving_token`, marks previous booking `COMPLETED` and current `IN_PROGRESS`.
+* `GET /api/doctors/{doctor_id}/patients?q=...` → Search patients by name/phone/user_code + return their saved AI `call_transcripts`.
+
+
+* **Walk-In QR Check-In:**
+* `GET /api/checkin/{doctor_id}/status` → Public clinic info, `current_serving_token`, estimated wait time, `is_accepting_bookings`.
+* `POST /api/checkin/{doctor_id}` → Body: `{ full_name, phone, symptoms_summary? }` → Upserts patient (generates `SAATHI-XXXX`), creates `OFFLINE_QR` booking with next sequential token/slot, returns `{ user_code, token_number, current_serving_token, estimated_wait_mins }`.
+
+
+* **Voice WebSocket (`WS /ws/voice`):**
+* Query params: `?patient_id=<uuid>&city=<optional_city>`
+* **Server → Client on connect:** Immediately sends greeting:
+* JSON frame: `{ "type": "assistant_message", "text": "...", "lang": "hi-en" }`
+* Binary frame: WAV audio bytes of the greeting.
+
+
+* **Client → Server:**
+* Binary frame (recorded audio utterance from mic) OR JSON frame `{ "type": "text_input", "text": "..." }` (from bottom text box / Wispr Flow dictation).
+
+
+* **Server → Client response sequence:**
+1. `{ "type": "status", "state": "transcribing" | "thinking" | "speaking" | "idle" }`
+2. `{ "type": "user_transcript", "text": "...", "lang": "..." }`
+3. `{ "type": "booking_confirmed", "booking": { doctor_name, clinic_name, address, booking_type, token_number, slot_time, booking_date } }` *(when tool creates a booking)*
+4. `{ "type": "assistant_message", "text": "...", "lang": "..." }`
+5. Binary frame: WAV audio bytes (frontend skips playback if muted).
+
+
+* On disconnect: Persists full conversation to `call_transcripts`.
+
+
+
+---
+
+## 5. FRONTEND UI/UX SPECIFICATIONS (PERSON 2)
+
+### 5.1 Route 1: Patient Voice PWA (`/`)
+
+* **Top Header Bar (Minimal, Alabaster `#F7F6F3`):**
+* Left: Clean `Saathi` wordmark + thin `AudioWaveform` Lucide icon + subtle monospace badge `VOICE RECEPTIONIST`.
+* Right: Active patient pill (e.g., `SAATHI-4821 · Switch`) if logged in, Mute/Unmute audio toggle (`Volume2` / `VolumeX`), and a subtle ghost link `Doctor Portal →` (`/doctor`).
+
+
+* **Center Workspace (Pure White `#FFFFFF` rounded-2xl card, centered, generous whitespace):**
+* **Central Circular Voice Orb (`180px × 180px`):**
+* Idle state: Crisp charcoal circle (`#18181B`) with thin white mic icon and label **`Ask`**.
+* Active / Listening / Speaking state: Smooth concentric ripple ring animation behind the circle (subtle charcoal/stone pulse—NO neon rainbow), status micro-label underneath (`LISTENING...`, `SAATHI IS SPEAKING...`, `TAP TO SPEAK / INTERRUPT`).
+
+
+* **Auth Flow Triggered on First Click of `Ask` (if no `localStorage` session):**
+* Clean modal/drawer (no full-page redirect):
+* **Returning User Tab:** Inputs for `Full Name`, `Mobile Number`, `User ID (e.g. SAATHI-4821)` + primary charcoal `Continue` button.
+* **New User Link below:** `"New to Saathi? Create your ID"` → switches to `Full Name` + `Mobile Number` → on submit, calls `/api/patients/signup`, displays generated `SAATHI-XXXX` User ID in a highlighted monospace pill, caches session in `localStorage`, and lets them click `Start Voice Call`.
+
+
+
+
+* **Permission Handshake on Call Start:**
+* Requests `navigator.mediaDevices.getUserMedia({ audio: true })` and `navigator.geolocation.getCurrentPosition(...)`.
+* If geolocation is denied, DO NOT block the call—proceed immediately with `city=""` so Saathi asks verbally.
+
+
+* **Visual Call Feedback (Above/Below Orb while active):**
+* Clean collapsible **Live Transcript** stream showing patient and Saathi turns with timestamps (styled like the dictation log in the Wispr Flow UI).
+* **Booking Confirmation Card** renders inline the moment `booking_confirmed` arrives (Doctor Name, Clinic, Token # or Slot Time, Address).
+
+
+
+
+* **Bottom Input Bar (Pinned cleanly inside main card):**
+* Rounded white input field with subtle `#E6E4DD` border + right-aligned charcoal `Send` arrow button.
+* Directly underneath in `11px` `#8E8B85` text: **`Use Wispr Flow app for best results.`**
+* Submitting text sends `{ "type": "text_input", "text": "..." }` over the active session (or auto-opens the session) and replies with **voice + text** (respecting the mute toggle).
+
+
+
+### 5.2 Route 2: Doctor Dashboard (`/doctor`)
+
+Directly mirrors the **Wispr Flow desktop layout**:
+
+* **Left Slim Sidebar (`220px`, `#F7F6F3`):**
+* Brand header: `Saathi` + subtle `Clinic` pill.
+* Primary nav items (thin Lucide icons, active item has `#EAE8E2` rounded pill):
+1. `Live Queue` (`Clock`)
+2. `Appointments` (`Calendar`)
+3. `Patients & Calls` (`Users`)
+4. `Walk-In QR` (`QrCode`)
+5. `Clinic Settings` (`SlidersHorizontal`)
+
+
+* Bottom utility: `Switch to Patient View` (`/`) and `Sign Out`.
+
+
+* **Entry / Onboarding Screen (if no doctor selected):**
+* Clean 2-column card: Left = **1-Click Demo Clinic Login** (buttons for `Dr. Mahesh Sharma — Token Clinic` and `Dr. Nishant Kothari — Appointment Clinic` so judges enter in 1 click). Right = **Register New Clinic** form (Doctor Name, Clinic Name, Specialization, City/Pincode, Address, Google Maps URL, Working Hours, Fee, and **Mode Toggle: `Daily Token Queue` vs. `Advance Appointments**`).
+
+
+* **Main Dashboard Content (`#FFFFFF` rounded-2xl container + Right Metric Rail):**
+* **Greeting Header:** `"Good afternoon, Dr. Mahesh Sharma"` + quick status toggle pill (`Accepting Bookings: ON/OFF`).
+* **Right Metric Rail (`260px` on desktop, `#F4F3EF` subtle cards):**
+* Large **Newsreader serif** KPIs: Today's Total Visits, Currently Serving Token (`#03`), Estimated Wait (`15 min`), Online vs. Walk-In split.
+
+
+* **Live Queue Tab:**
+* Prominent **"Now Serving Token #X"** bar with a live elapsed **Token Timer** (`04:12`) and a solid charcoal **`Call Next Token`** button.
+* Clean table/list of today's patients with badges distinguishing `ONLINE VOICE` vs `OFFLINE QR`, symptoms summary, and status.
+
+
+* **Patients & Calls Tab:**
+* Instant search bar (by name, mobile, or `SAATHI-XXXX` User ID). Clicking any patient expands their visit history and full saved **AI-Patient Call Transcript**.
+
+
+* **Walk-In QR Tab:**
+* Generates a crisp, scannable QR code (`qrcode.react`) pointing to `${window.location.origin}/checkin/${doctor.id}` with a `Print Clinic Poster` button.
+
+
+
+
+
+### 5.3 Route 3: Offline Walk-In QR Check-In PWA (`/checkin/[doctorId]`)
+
+* Mobile-first single-card layout on `#F7F6F3` background:
+* Header shows Clinic Name, Doctor Name, Specialization, and live pill: **`Now Serving Token #3 · ~20 min wait`**.
+* Simple form: `Full Name`, `Mobile Number`, optional `Brief Reason` → button **`Get Token Number`**.
+* Post-submit live ticket screen (persisted in `localStorage` and polling `/api/checkin/{doctorId}/status` every 10s):
+* Displays giant serif **Your Token: `#08**`, monospace **Your Saathi ID: `SAATHI-4821**` (note: *"Save this ID for instant voice follow-ups"*), and live **"Currently Serving: `#03`"** tracker.
+
+
+
+
+
+---
+
+## 6. DOCKER COMPOSE & ONE-CLICK RUN (`docker-compose.yml`)
+
+```yaml
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: saathi
+      POSTGRES_PASSWORD: saathi
+      POSTGRES_DB: saathi
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U saathi"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: ./apps/backend
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://saathi:saathi@db:5432/saathi}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-google/gemini-2.5-flash}
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
+      TTS_ENGINE: ${TTS_ENGINE:-kokoro}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: ./apps/web
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-ws://localhost:8000}
+    depends_on:
+      - backend
+
+```
+
+---
+
+## 7. 4-HOUR PARALLEL EXECUTION SOP (BUILD ORDER)
+
+### Hour 1 — Foundation & Parallel Kickoff
+
+* **Person 1:** Initialize repo, commit `database/init.sql` + `docker-compose.yml`, run `init.sql` on Supabase Cloud, scaffold FastAPI + SQLAlchemy models + `/api/patients` & `/api/doctors` REST endpoints.
+* **Person 2:** Scaffold Next.js 15 + Tailwind with exact Wispr-inspired design tokens (`#F7F6F3`, `#FFFFFF`, `#18181B`, `Inter` + `Newsreader` + `JetBrains Mono`, `lucide-react`). Build `/` layout (VoiceOrb, PatientAuthModal, TextInputBar) against typed mock responses.
+
+### Hour 2 — Voice Pipeline & Doctor Dashboard Core
+
+* **Person 1:** Implement `stt.py` (`faster-whisper`), `tts.py` (`kokoro-onnx` + `veena` switch), `tools.py` (4 scoped DB tools), `agent.py` (OpenRouter + zero-key fallback), and `WS /ws/voice`. Test end-to-end voice loop with a Hindi + English audio test.
+* **Person 2:** Build `/doctor` (Sidebar, 1-click Demo Login + Onboarding, Live Queue with Token Timer & Next Token button, Patients & Transcripts Search, Clinic QR Card) and `/checkin/[doctorId]` Walk-In PWA.
+
+### Hour 3 — Integration & Real-Time Polish
+
+* **Both:** Connect `apps/web/src/lib/api.ts` and `audio.ts` to live FastAPI backend. Test:
+1. New patient signup → `SAATHI-XXXX` generated & cached in `localStorage`.
+2. Voice booking in Hindi/Hinglish → AI speaks back naturally → Booking Confirmation Card appears.
+3. Bottom text box (Wispr Flow fallback) → Voice + Text reply + Mute toggle.
+4. Walk-In QR scan → Token # assigned in same queue → Doctor clicks `Next Token` → Walk-In screen updates live.
+
+### Hour 4 — Docker Verification, Live Link, Demo Video & Deck
+
+* Run `docker compose up --build` on a clean environment with **no `.env` keys** to verify 1-click judge startup.
+* Deploy/expose live link (Supabase Cloud + `OPENROUTER_API_KEY` + `TTS_ENGINE=veena` on host via ngrok/tunnel or Vercel + backend tunnel).
+* Record **3-minute public YouTube demo** (show live Hindi/English voice call, booking card, Doctor Dashboard live queue + transcript, and Walk-In QR token).
+* Export PDF Pitch Deck covering Problem, Solution, Market, Third-Party Dependencies (explicitly highlighting Apache 2.0/MIT self-hosted voice stack + optional OpenRouter), and Launch Plan.
+
+```
+
+---
