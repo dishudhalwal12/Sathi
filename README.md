@@ -18,6 +18,13 @@
 
 ---
 
+> **Clinic build in progress.** Person 2's unified clinic web app is being rebuilt on
+> `feat/web-clinic-phase1` from `SAATHI_PRD_TRD.txt` — see
+> [`apps/web/README.md`](apps/web/README.md) and
+> [`docs/person-2-web-phases.md`](docs/person-2-web-phases.md). The backend/API sections
+> below still describe the voice-companion service Person 1 is replacing; they are not
+> the current frontend contract.
+
 ## What this is
 
 Saathi is a **voice-first companion PWA**:

@@ -16,8 +16,44 @@ export function isDevanagari(text: string): boolean {
   return /[\u0900-\u097F]/.test(text);
 }
 
-/** Human friendly relative time ("just now", "4m ago", "3d ago"). */
-export function formatRelativeTime(input?: string | null): string {
+/** First name for a warm, informal greeting. */
+export function firstName(fullName: string): string {
+  return fullName.trim().split(/\s+/)[0] ?? fullName;
+}
+
+/** "RS" style initials for tiny avatars. */
+export function initials(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "S";
+  if (parts.length === 1) return (parts[0] ?? "S").slice(0, 2).toUpperCase();
+  return `${(parts[0] ?? "").charAt(0)}${(parts[parts.length - 1] ?? "").charAt(0)}`.toUpperCase();
+}
+
+/** Indian mobile numbers: 10 digits starting 6–9, optional +91 prefix. */
+export function normalizePhone(input: string): string {
+  return input.replace(/[^\d]/g, "").replace(/^91(?=\d{10}$)/, "");
+}
+
+export function isValidPhone(input: string): boolean {
+  return /^[6-9]\d{9}$/.test(normalizePhone(input));
+}
+
+export function formatPhone(input: string): string {
+  const digits = normalizePhone(input);
+  if (digits.length !== 10) return input;
+  return `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`;
+}
+
+export function isValidUserCode(input: string): boolean {
+  return /^SAATHI-\d{4}$/i.test(input.trim());
+}
+
+export function normalizeUserCode(input: string): string {
+  return input.trim().toUpperCase();
+}
+
+/** "just now" / "4m ago" / "3d ago" for recent activity. */
+export function formatRelativeTime(input?: string | number | Date | null): string {
   if (!input) return "";
   const date = new Date(input);
   if (Number.isNaN(date.getTime())) return "";
@@ -28,14 +64,44 @@ export function formatRelativeTime(input?: string | null): string {
   if (abs < 3600) return `${Math.round(abs / 60)}m ago`;
   if (abs < 86_400) return `${Math.round(abs / 3600)}h ago`;
   if (abs < 604_800) return `${Math.round(abs / 86_400)}d ago`;
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return date.toLocaleDateString("en-IN", { month: "short", day: "numeric" });
 }
 
-/** Clock time for message timestamps. */
+/** Clock time in IST, e.g. "10:32 AM". */
 export function formatClock(input: string | number | Date): string {
   const date = input instanceof Date ? input : new Date(input);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return new Intl.DateTimeFormat("en-IN", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: "Asia/Kolkata",
+  }).format(date);
+}
+
+/** Short date in IST, e.g. "Mon, 1 Dec". */
+export function formatBookingDate(input?: string | null): string {
+  if (!input) return "";
+  const date = new Date(`${input}T00:00:00+05:30`);
+  if (Number.isNaN(date.getTime())) return input;
+  return new Intl.DateTimeFormat("en-IN", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "Asia/Kolkata",
+  }).format(date);
+}
+
+/** "10:30" / "10:30:00" → "10:30 AM". */
+export function formatSlotTime(input?: string | null): string {
+  if (!input) return "";
+  const [hoursRaw, minutesRaw] = input.slice(0, 5).split(":");
+  const hours = Number(hoursRaw);
+  const minutes = Number(minutesRaw);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return input;
+  const period = hours >= 12 ? "PM" : "AM";
+  const displayHour = hours % 12 === 0 ? 12 : hours % 12;
+  return `${displayHour}:${minutes.toString().padStart(2, "0")} ${period}`;
 }
 
 /** "0:07" style duration from milliseconds. */
@@ -46,18 +112,19 @@ export function formatDuration(ms: number): string {
   return `${minutes}:${seconds.toString().padStart(2, "0")}`;
 }
 
-/** Shorten text for use as a session title. */
-export function titleFromText(text: string, max = 52): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (clean.length <= max) return clean;
-  return `${clean.slice(0, max - 1).trimEnd()}…`;
+/** "15 min" / "1 hr 10 min". */
+export function formatWait(minutes: number | null | undefined): string {
+  if (minutes === null || minutes === undefined || !Number.isFinite(minutes)) return "—";
+  if (minutes < 5) return "under 5 min";
+  if (minutes < 60) return `${Math.round(minutes)} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = Math.round(minutes % 60);
+  return rest ? `${hours} hr ${rest} min` : `${hours} hr`;
 }
 
-/** A tiny stable id for local, non-persisted message keys. */
+/** Stable id for local, non-persisted message keys. */
 export function ephemeralId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
-  }
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
   return `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
@@ -68,4 +135,16 @@ export function languageLabel(code?: string | null): string {
   if (lowered.startsWith("hi")) return "Hindi";
   if (lowered.startsWith("en")) return "English";
   return code.toUpperCase();
+}
+
+/** Deliberate language detection good enough for the mock receptionist. */
+export function detectLanguage(text: string): "hi" | "en" | "hi-en" {
+  const devanagari = isDevanagari(text);
+  const romanHindi =
+    /\b(hai|hoon|haan|han|nahi|nahin|kya|mujhe|mera|meri|chahiye|karna|karo|kar|do|kijiye|dard|theek|kal|aaj|subah|shaam|bhai|ji)\b/i.test(
+      text,
+    );
+  if (devanagari) return "hi";
+  if (romanHindi) return "hi-en";
+  return "en";
 }

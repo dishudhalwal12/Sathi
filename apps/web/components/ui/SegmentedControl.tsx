@@ -1,43 +1,34 @@
 "use client";
 
-import type { ReactNode } from "react";
-
 import { cn } from "@/lib/utils";
 
-export interface SegmentedOption<T extends string> {
+export interface SegmentOption<T extends string> {
   value: T;
   label: string;
   sublabel?: string;
-  icon?: ReactNode;
 }
 
 export interface SegmentedControlProps<T extends string> {
-  options: ReadonlyArray<SegmentedOption<T>>;
+  options: ReadonlyArray<SegmentOption<T>>;
   value: T;
   onChange: (value: T) => void;
   label: string;
   className?: string;
-  size?: "sm" | "md";
 }
 
-/** Accessible segmented radio control with a sliding violet highlight. */
+/** Two-or-three-way control used for auth tabs and language choice. */
 export function SegmentedControl<T extends string>({
   options,
   value,
   onChange,
   label,
   className,
-  size = "md",
 }: SegmentedControlProps<T>): React.JSX.Element {
   return (
     <div
-      role="radiogroup"
+      role="group"
       aria-label={label}
-      className={cn(
-        "grid gap-1 rounded-2xl border border-line bg-surface-2/70 p-1",
-        className,
-      )}
-      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+      className={cn("inline-flex w-full rounded-xl bg-surface p-1", className)}
     >
       {options.map((option) => {
         const active = option.value === value;
@@ -45,32 +36,22 @@ export function SegmentedControl<T extends string>({
           <button
             key={option.value}
             type="button"
-            role="radio"
-            aria-checked={active}
+            aria-pressed={active}
             onClick={() => onChange(option.value)}
             className={cn(
-              "flex items-center justify-center gap-1.5 rounded-xl font-medium transition-all duration-200",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-saathi-400 focus-visible:ring-offset-1 focus-visible:ring-offset-surface-2",
-              size === "md" ? "px-3 py-2.5 text-sm" : "px-2.5 py-2 text-xs",
+              "flex-1 rounded-lg px-3 py-2 text-center text-[13px] font-medium transition-colors",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
               active
-                ? "bg-gradient-to-br from-saathi-500 to-saathi-700 text-white shadow-[0_10px_24px_-14px_rgba(109,93,252,0.95)]"
-                : "text-ink-muted hover:bg-surface-3 hover:text-ink",
+                ? "bg-paper text-ink shadow-hairline"
+                : "text-ink-secondary hover:text-ink",
             )}
           >
-            {option.icon ? <span aria-hidden="true">{option.icon}</span> : null}
-            <span className="flex flex-col items-center leading-tight">
-              <span>{option.label}</span>
-              {option.sublabel ? (
-                <span
-                  className={cn(
-                    "text-[0.65rem] font-normal",
-                    active ? "text-white/70" : "text-ink-subtle",
-                  )}
-                >
-                  {option.sublabel}
-                </span>
-              ) : null}
-            </span>
+            <span className="block leading-tight">{option.label}</span>
+            {option.sublabel ? (
+              <span className="mt-0.5 block text-[10px] font-normal leading-tight text-ink-muted">
+                {option.sublabel}
+              </span>
+            ) : null}
           </button>
         );
       })}

@@ -1,19 +1,17 @@
 /**
- * Small, SSR-safe wrapper around localStorage for the handful of preferences
- * Saathi persists on-device. Every helper is a no-op on the server.
+ * SSR-safe localStorage helpers. Every function is a no-op on the server and
+ * swallows quota/private-mode failures — the app must never crash because
+ * storage is unavailable.
  */
 
 export const STORAGE_KEYS = {
+  patient: "saathi.patient",
+  doctor: "saathi.doctor",
+  muted: "saathi.muted",
   apiBase: "saathi.apiBase",
-  theme: "saathi.theme",
-  voice: "saathi.voice",
-  speed: "saathi.speed",
-  language: "saathi.language",
-  draft: "saathi.draft",
-  installDismissed: "saathi.installDismissed",
+  checkinPrefix: "saathi.checkin.",
+  mockPatients: "saathi.mock.patients",
 } as const;
-
-export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS];
 
 export function isBrowser(): boolean {
   return typeof window !== "undefined" && typeof window.localStorage !== "undefined";
@@ -31,21 +29,21 @@ export function readStoredString(key: string): string | null {
 export function writeStoredString(key: string, value: string | null): void {
   if (!isBrowser()) return;
   try {
-    if (value === null || value === "") {
-      window.localStorage.removeItem(key);
-    } else {
-      window.localStorage.setItem(key, value);
-    }
+    if (value === null || value === "") window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
   } catch {
-    /* storage may be full or disabled — preferences simply don't persist */
+    /* storage may be full or disabled — the preference simply doesn't persist */
   }
 }
 
-export function readStoredNumber(key: string, fallback: number): number {
+export function readStoredBool(key: string, fallback = false): boolean {
   const raw = readStoredString(key);
   if (raw === null) return fallback;
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) ? parsed : fallback;
+  return raw === "true";
+}
+
+export function writeStoredBool(key: string, value: boolean): void {
+  writeStoredString(key, value ? "true" : "false");
 }
 
 export function readStoredJson<T>(key: string): T | null {
@@ -58,13 +56,26 @@ export function readStoredJson<T>(key: string): T | null {
   }
 }
 
+export function writeStoredJson(key: string, value: unknown): void {
+  try {
+    writeStoredString(key, JSON.stringify(value));
+  } catch {
+    /* circular data can only come from a programming error — ignore */
+  }
+}
+
+export function removeStored(key: string): void {
+  writeStoredString(key, null);
+}
+
 /** Remove every Saathi key + cached responses. Returns the cleared key names. */
 export async function clearAppData(): Promise<string[]> {
   if (!isBrowser()) return [];
   const cleared: string[] = [];
   try {
-    for (const key of Object.values(STORAGE_KEYS)) {
-      if (window.localStorage.getItem(key) !== null) {
+    for (let index = window.localStorage.length - 1; index >= 0; index -= 1) {
+      const key = window.localStorage.key(index);
+      if (key?.startsWith("saathi.")) {
         window.localStorage.removeItem(key);
         cleared.push(key);
       }

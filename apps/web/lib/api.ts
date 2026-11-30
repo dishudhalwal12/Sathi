@@ -1,118 +1,122 @@
 /**
- * Typed API client for the Saathi backend.
+ * Typed REST client for the Saathi FastAPI service.
  *
- * The backend is a separate FastAPI service (default http://localhost:8000).
- * Nothing here throws at import time, and every call is abortable so the UI can
- * keep working while the backend is offline or still warming up models.
+ * Base URL precedence: runtime override (localStorage) → `NEXT_PUBLIC_API_URL`
+ * → the current host on port 8000. Deriving from `window.location` keeps the app
+ * working when a judge opens the deployed link from another machine, instead of
+ * silently calling *their* localhost. WebSocket URLs derive the same way and use
+ * `wss://` when the page is https.
  */
 
 import { readStoredString, STORAGE_KEYS } from "@/lib/storage";
+import type {
+  AppointmentsResponse,
+  AvailabilityPatch,
+  BookingConfirmation,
+  CheckinInput,
+  CheckinStatus,
+  CheckinTicket,
+  Doctor,
+  DoctorDashboard,
+  LoginInput,
+  OnboardDoctorInput,
+  Patient,
+  PatientAuthResponse,
+  PatientHistory,
+  PatientSearchResponse,
+  SignupInput,
+  VoiceSessionTicket,
+} from "@/lib/types";
 
-export const DEFAULT_API_BASE = (
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
-).replace(/\/+$/, "");
-
-/* -------------------------------------------------------------------------- */
-/*  Types (mirroring the backend contract)                                    */
-/* -------------------------------------------------------------------------- */
-
-export interface HealthResponse {
-  status: string;
-  stt_model: string | null;
-  tts_engine: string | null;
-  llm_configured: boolean;
-  models_ready: { stt: boolean; tts: boolean };
-}
-
-export interface Voice {
-  id: string;
-  name: string;
-  lang: string;
-  gender?: string | null;
-}
-
-export interface AppConfig {
-  app_name?: string;
-  tts_engine?: string;
-  voices?: Voice[];
-  stt_model?: string | null;
-  llm_model?: string | null;
-}
-
-export interface Session {
-  id: string;
-  title: string | null;
-  created_at: string | null;
-  updated_at: string | null;
-  message_count: number | null;
-}
-
-export type ChatRole = "user" | "assistant" | "system";
-
-export interface ChatMessage {
-  role: ChatRole;
-  content: string;
-}
-
-export interface SttResponse {
-  text: string;
-  language: string | null;
-  duration: number | null;
-}
-
-export type ChatStreamEvent =
-  | { type: "token"; text: string }
-  | { type: "done" }
-  | { type: "error"; message?: string };
-
-export interface SynthesizeOptions {
-  voice?: string;
-  speed?: number;
-  signal?: AbortSignal;
-}
+export const DEFAULT_API_BASE = "http://localhost:8000";
 
 export class ApiError extends Error {
   readonly status: number;
+  readonly code?: string;
 
-  constructor(message: string, status = 0) {
+  constructor(message: string, status = 0, code?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
   }
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Base URL                                                                  */
+/*  URL resolution                                                            */
 /* -------------------------------------------------------------------------- */
 
-/** Backend base URL: user override from settings → build-time env → default. */
+function trimBase(value: string): string {
+  return value.replace(/\/+$/, "");
+}
+
 export function getApiBase(): string {
   const override = readStoredString(STORAGE_KEYS.apiBase);
-  const base = override?.trim() ? override.trim() : DEFAULT_API_BASE;
-  return base.replace(/\/+$/, "");
+  if (override?.trim()) return trimBase(override.trim());
+
+  const fromEnv = process.env.NEXT_PUBLIC_API_URL?.trim();
+  if (fromEnv) return trimBase(fromEnv);
+
+  if (typeof window !== "undefined") {
+    return `${window.location.protocol}//${window.location.hostname}:8000`;
+  }
+  return DEFAULT_API_BASE;
 }
 
 export function apiUrl(path: string): string {
-  const normalized = path.startsWith("/") ? path : `/${path}`;
-  return `${getApiBase()}${normalized}`;
+  return `${getApiBase()}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
+/** `http(s)` → `ws(s)`, honouring an explicit `NEXT_PUBLIC_WS_URL`. */
+export function getWsBase(): string {
+  const fromEnv = process.env.NEXT_PUBLIC_WS_URL?.trim();
+  if (fromEnv) return trimBase(fromEnv);
+  return trimBase(getApiBase()).replace(/^http/i, "ws");
+}
+
+export function voiceSocketUrl(patientId: string, city?: string | null): string {
+  const params = new URLSearchParams({ patient_id: patientId });
+  if (city?.trim()) params.set("city", city.trim());
+  return `${getWsBase()}/ws/voice?${params.toString()}`;
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Low level helpers                                                         */
+/*  Request plumbing                                                          */
 /* -------------------------------------------------------------------------- */
 
-interface RequestOptions extends RequestInit {
+interface RequestOptions {
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  body?: unknown;
+  signal?: AbortSignal;
   timeoutMs?: number;
+  query?: Record<string, string | number | boolean | null | undefined>;
 }
 
-async function errorFromResponse(res: Response): Promise<ApiError> {
+function withQuery(path: string, query?: RequestOptions["query"]): string {
+  if (!query) return path;
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== null && value !== undefined && value !== "") params.set(key, String(value));
+  }
+  const suffix = params.toString();
+  return suffix ? `${path}?${suffix}` : path;
+}
+
+async function errorFromResponse(response: Response): Promise<ApiError> {
   let detail = "";
+  let code: string | undefined;
   try {
-    const text = await res.text();
+    const text = await response.text();
     try {
-      const parsed = JSON.parse(text) as { detail?: unknown; message?: unknown; error?: unknown };
+      const parsed = JSON.parse(text) as {
+        detail?: unknown;
+        message?: unknown;
+        code?: unknown;
+        error?: unknown;
+      };
       const raw = parsed.detail ?? parsed.message ?? parsed.error ?? text;
       detail = typeof raw === "string" ? raw : JSON.stringify(raw);
+      if (typeof parsed.code === "string") code = parsed.code;
     } catch {
       detail = text;
     }
@@ -120,40 +124,48 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
     /* body unreadable */
   }
   detail = detail.trim().slice(0, 300);
+
   const fallback =
-    res.status === 503
-      ? "Saathi's models are still waking up. Try again in a moment."
-      : `Request failed (${res.status})`;
-  return new ApiError(detail || fallback, res.status);
+    response.status === 401
+      ? "Those details don't match our records. Check your SAATHI ID and phone."
+      : response.status === 409
+        ? "That slot or token was just taken. Please pick another."
+        : response.status === 429
+          ? "Saathi is busy on another call. Try again in a few seconds."
+          : response.status === 503
+            ? "Saathi's voice is still warming up. You can type instead."
+            : `Request failed (${response.status})`;
+
+  return new ApiError(detail || fallback, response.status, code);
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { timeoutMs = 12_000, signal: externalSignal, headers, ...rest } = options;
+  const { method = "GET", body, signal: externalSignal, timeoutMs = 12_000, query } = options;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const onExternalAbort = (): void => controller.abort();
   externalSignal?.addEventListener("abort", onExternalAbort);
 
   try {
-    const res = await fetch(apiUrl(path), {
-      ...rest,
+    const response = await fetch(apiUrl(withQuery(path, query)), {
+      method,
       signal: controller.signal,
+      credentials: "include",
       headers: {
         Accept: "application/json",
-        ...(headers ?? {}),
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
       },
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
-    if (!res.ok) throw await errorFromResponse(res);
-    if (res.status === 204) return undefined as T;
-    return (await res.json()) as T;
+
+    if (!response.ok) throw await errorFromResponse(response);
+    if (response.status === 204) return undefined as T;
+    return (await response.json()) as T;
   } catch (error) {
     if (error instanceof ApiError) throw error;
     if (error instanceof DOMException && error.name === "AbortError") {
       if (externalSignal?.aborted) throw error;
-      throw new ApiError(
-        `Saathi did not answer in time (${Math.round(timeoutMs / 1000)}s).`,
-        0,
-      );
+      throw new ApiError(`Saathi did not answer in time (${Math.round(timeoutMs / 1000)}s).`, 0);
     }
     throw new ApiError(
       error instanceof Error
@@ -168,276 +180,144 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Endpoints                                                                 */
+/*  Patients                                                                  */
 /* -------------------------------------------------------------------------- */
 
-export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
-  return request<HealthResponse>("/api/health", { timeoutMs: 6_000, signal });
+export function signupPatient(input: SignupInput, signal?: AbortSignal): Promise<Patient> {
+  return request<Patient>("/api/patients/signup", { method: "POST", body: input, signal });
 }
 
-export function getConfig(signal?: AbortSignal): Promise<AppConfig> {
-  return request<AppConfig>("/api/config", { timeoutMs: 6_000, signal });
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
-}
-
-function normalizeSession(raw: unknown): Session | null {
-  const record = asRecord(raw);
-  const id = record.id ?? record.session_id ?? record.uuid;
-  if (typeof id !== "string" && typeof id !== "number") return null;
-  const title = record.title ?? record.name ?? record.summary;
-  const count = record.message_count ?? record.messages_count ?? record.num_messages;
-  return {
-    id: String(id),
-    title: typeof title === "string" && title.trim() ? title.trim() : null,
-    created_at: typeof record.created_at === "string" ? record.created_at : null,
-    updated_at:
-      typeof record.updated_at === "string"
-        ? record.updated_at
-        : typeof record.created_at === "string"
-          ? record.created_at
-          : null,
-    message_count: typeof count === "number" ? count : null,
-  };
-}
-
-export async function listSessions(signal?: AbortSignal): Promise<Session[]> {
-  const data = await request<unknown>("/api/sessions", { timeoutMs: 8_000, signal });
-  const list = Array.isArray(data)
-    ? data
-    : (asRecord(data).sessions as unknown[] | undefined) ??
-      (asRecord(data).items as unknown[] | undefined) ??
-      [];
-  return list
-    .map(normalizeSession)
-    .filter((session): session is Session => session !== null)
-    .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""));
-}
-
-export async function createSession(
-  title?: string,
-  signal?: AbortSignal,
-): Promise<Session> {
-  const data = await request<unknown>("/api/sessions", {
+export function loginPatient(input: LoginInput, signal?: AbortSignal): Promise<PatientAuthResponse> {
+  return request<PatientAuthResponse>("/api/patients/login", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(title ? { title } : {}),
-    timeoutMs: 10_000,
+    body: input,
     signal,
   });
-  const normalized = normalizeSession(data) ?? normalizeSession(asRecord(data).session);
-  if (!normalized) throw new ApiError("The server did not return a session id.", 0);
-  return normalized;
 }
 
-export async function getSessionMessages(
-  sessionId: string,
+export function getPatientHistory(
+  patientId: string,
   signal?: AbortSignal,
-): Promise<ChatMessage[]> {
-  const data = await request<unknown>(`/api/sessions/${encodeURIComponent(sessionId)}/messages`, {
-    timeoutMs: 10_000,
+): Promise<PatientHistory> {
+  return request<PatientHistory>(`/api/patients/${encodeURIComponent(patientId)}/history`, {
     signal,
   });
-  const list = Array.isArray(data)
-    ? data
-    : (asRecord(data).messages as unknown[] | undefined) ?? [];
-  return list
-    .map((raw) => {
-      const record = asRecord(raw);
-      const role = record.role;
-      const content = record.content ?? record.text ?? record.message;
-      if (typeof content !== "string" || !content.trim()) return null;
-      const validRole: ChatRole =
-        role === "assistant" || role === "system" ? role : "user";
-      return { role: validRole, content } satisfies ChatMessage;
-    })
-    .filter((message): message is ChatMessage => message !== null);
 }
 
-export async function transcribe(
-  audio: Blob,
-  options: { language?: string; signal?: AbortSignal } = {},
-): Promise<SttResponse> {
-  const form = new FormData();
-  const filename = audio.type.includes("wav") ? "recording.wav" : "recording.webm";
-  form.append("audio", audio, filename);
-  if (options.language && options.language !== "auto") {
-    form.append("language", options.language);
-  }
-  const data = await request<unknown>("/api/stt", {
+/* -------------------------------------------------------------------------- */
+/*  Doctors                                                                   */
+/* -------------------------------------------------------------------------- */
+
+export function demoLoginDoctor(
+  bookingMode: "TOKEN" | "APPOINTMENT" = "TOKEN",
+  signal?: AbortSignal,
+): Promise<Doctor> {
+  return request<Doctor>("/api/doctors/demo-login", {
     method: "POST",
-    body: form,
-    timeoutMs: 90_000,
-    signal: options.signal,
+    body: { booking_mode: bookingMode },
+    signal,
   });
-  const record = asRecord(data);
-  const text = record.text;
-  if (typeof text !== "string") throw new ApiError("No transcript came back.", 0);
-  return {
-    text,
-    language: typeof record.language === "string" ? record.language : null,
-    duration: typeof record.duration === "number" ? record.duration : null,
-  };
 }
 
-export async function getVoices(signal?: AbortSignal): Promise<Voice[]> {
-  const data = await request<unknown>("/api/tts/voices", { timeoutMs: 8_000, signal });
-  const list = Array.isArray(data)
-    ? data
-    : (asRecord(data).voices as unknown[] | undefined) ?? [];
-  return list
-    .map((raw): Voice | null => {
-      const record = asRecord(raw);
-      const id = record.id ?? record.voice_id ?? record.name;
-      if (typeof id !== "string") return null;
-      return {
-        id,
-        name: typeof record.name === "string" ? record.name : id,
-        lang: typeof record.lang === "string" ? record.lang : "auto",
-        gender: typeof record.gender === "string" ? record.gender : null,
-      };
-    })
-    .filter((voice): voice is Voice => voice !== null);
+export function onboardDoctor(
+  input: OnboardDoctorInput,
+  signal?: AbortSignal,
+): Promise<Doctor> {
+  return request<Doctor>("/api/doctors/onboard", { method: "POST", body: input, signal });
 }
 
-/** Fetch synthesized speech as an audio Blob (usually audio/wav). */
-export async function synthesize(
-  text: string,
-  options: SynthesizeOptions = {},
-): Promise<Blob> {
-  const { signal, voice, speed } = options;
-  let res: Response;
-  try {
-    res = await fetch(apiUrl("/api/tts"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "audio/wav, audio/*" },
-      body: JSON.stringify({
-        text,
-        ...(voice && voice !== "default" ? { voice } : {}),
-        ...(typeof speed === "number" ? { speed } : {}),
-      }),
-      signal,
-    });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new ApiError("Cannot reach Saathi's voice server.", 0);
-  }
-  if (!res.ok) throw await errorFromResponse(res);
-  const blob = await res.blob();
-  if (blob.size === 0) throw new ApiError("Saathi returned an empty voice clip.", 0);
-  return blob;
+export function getDoctorDashboard(
+  doctorId: string,
+  date?: string,
+  signal?: AbortSignal,
+): Promise<DoctorDashboard> {
+  return request<DoctorDashboard>(
+    `/api/doctors/${encodeURIComponent(doctorId)}/dashboard`,
+    { signal, query: { date } },
+  );
+}
+
+export function updateDoctorAvailability(
+  doctorId: string,
+  patch: AvailabilityPatch,
+  signal?: AbortSignal,
+): Promise<Doctor> {
+  return request<Doctor>(`/api/doctors/${encodeURIComponent(doctorId)}/availability`, {
+    method: "PATCH",
+    body: patch,
+    signal,
+  });
+}
+
+export function callNextToken(doctorId: string, signal?: AbortSignal): Promise<DoctorDashboard> {
+  return request<DoctorDashboard>(
+    `/api/doctors/${encodeURIComponent(doctorId)}/queue/next`,
+    { method: "POST", signal },
+  );
+}
+
+export function searchDoctorPatients(
+  doctorId: string,
+  query: string,
+  signal?: AbortSignal,
+): Promise<PatientSearchResponse> {
+  return request<PatientSearchResponse>(
+    `/api/doctors/${encodeURIComponent(doctorId)}/patients`,
+    { signal, query: { q: query, limit: 50 } },
+  );
+}
+
+export function getAppointments(
+  doctorId: string,
+  date?: string,
+  signal?: AbortSignal,
+): Promise<AppointmentsResponse> {
+  return request<AppointmentsResponse>(
+    `/api/doctors/${encodeURIComponent(doctorId)}/appointments`,
+    { signal, query: { date } },
+  );
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Server-sent events (chat streaming)                                       */
+/*  Walk-in check-in                                                          */
 /* -------------------------------------------------------------------------- */
 
-export interface StreamChatOptions {
-  sessionId?: string | null;
-  messages: ChatMessage[];
-  signal?: AbortSignal;
-  onToken: (text: string) => void;
-  onDone?: () => void;
-  onError?: (message: string) => void;
+export function getCheckinStatus(
+  doctorId: string,
+  signal?: AbortSignal,
+): Promise<CheckinStatus> {
+  return request<CheckinStatus>(`/api/checkin/${encodeURIComponent(doctorId)}/status`, {
+    signal,
+    timeoutMs: 8_000,
+  });
 }
 
-/**
- * POST /api/chat and consume the SSE response.
- * The backend contract is: `data: {"type":"token","text":...}`, `{"type":"done"}`
- * and `{"type":"error","message":...}`. Plain-text data lines and `[DONE]`
- * sentinels are tolerated as well.
- */
-export async function streamChat(options: StreamChatOptions): Promise<void> {
-  const { sessionId, messages, signal, onToken, onDone, onError } = options;
-
-  let res: Response;
-  try {
-    res = await fetch(apiUrl("/api/chat"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-      body: JSON.stringify({
-        ...(sessionId ? { session_id: sessionId } : {}),
-        messages,
-      }),
-      signal,
-    });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new ApiError("Cannot reach Saathi's server.", 0);
-  }
-
-  if (!res.ok) throw await errorFromResponse(res);
-  if (!res.body) throw new ApiError("Streaming is not supported in this browser.", 0);
-
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let finished = false;
-  let failed = false;
-
-  const handleBlock = (block: string): void => {
-    if (!block.trim()) return;
-    const dataLines: string[] = [];
-    for (const rawLine of block.split("\n")) {
-      const line = rawLine.trimEnd();
-      if (!line || line.startsWith(":") || line.startsWith("event:")) continue;
-      if (line.startsWith("data:")) {
-        dataLines.push(line.slice(5).trimStart());
-      }
-    }
-    if (dataLines.length === 0) return;
-    const payload = dataLines.join("\n").trim();
-    if (!payload || payload === "[DONE]") return;
-
-    let event: unknown;
-    try {
-      event = JSON.parse(payload);
-    } catch {
-      onToken(payload);
-      return;
-    }
-
-    const record = asRecord(event);
-    const type = record.type;
-    if (type === "token") {
-      const text = record.text ?? record.content;
-      if (typeof text === "string" && text.length > 0) onToken(text);
-    } else if (type === "done" || type === "end") {
-      finished = true;
-      onDone?.();
-    } else if (type === "error") {
-      finished = true;
-      failed = true;
-      const message =
-        typeof record.message === "string" ? record.message : "The model ran into a problem.";
-      onError?.(message);
-    } else if (typeof record.text === "string") {
-      onToken(record.text);
-    }
-  };
-
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
-      let index = buffer.indexOf("\n\n");
-      while (index !== -1) {
-        handleBlock(buffer.slice(0, index));
-        buffer = buffer.slice(index + 2);
-        index = buffer.indexOf("\n\n");
-      }
-    }
-    buffer += decoder.decode().replace(/\r\n/g, "\n");
-    if (buffer.trim()) handleBlock(buffer);
-  } finally {
-    reader.releaseLock();
-  }
-
-  if (!finished) onDone?.();
-  if (failed) {
-    /* onError already fired */
-  }
+export function checkin(
+  doctorId: string,
+  input: CheckinInput,
+  signal?: AbortSignal,
+): Promise<CheckinTicket> {
+  return request<CheckinTicket>(`/api/checkin/${encodeURIComponent(doctorId)}`, {
+    method: "POST",
+    body: input,
+    signal,
+  });
 }
+
+/* -------------------------------------------------------------------------- */
+/*  Voice                                                                     */
+/* -------------------------------------------------------------------------- */
+
+export function requestVoiceTicket(
+  patientId: string,
+  city?: string | null,
+  signal?: AbortSignal,
+): Promise<VoiceSessionTicket> {
+  return request<VoiceSessionTicket>(
+    `/api/patients/${encodeURIComponent(patientId)}/voice-ticket`,
+    { method: "POST", body: { city: city ?? null }, signal },
+  );
+}
+
+/** Type-only re-export so callers can `import type { BookingConfirmation }`. */
+export type { BookingConfirmation };

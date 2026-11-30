@@ -1,7 +1,7 @@
 /* ---------------------------------------------------------------------------
  * Saathi service worker — hand written, no build step.
  *
- *  • Pre-caches the app shell (/, /chat, /settings, /offline + brand icons).
+ *  • Pre-caches the app shell (/, /offline + brand icons).
  *  • Navigations are network-first with a cached-shell/offline fallback.
  *  • Hashed Next.js static assets use stale-while-revalidate.
  *  • Cross-origin requests (the FastAPI backend) are never intercepted.
@@ -9,15 +9,13 @@
  *  Bump CACHE_VERSION on release so clients drop the previous shell.
  * ------------------------------------------------------------------------- */
 
-const CACHE_VERSION = "saathi-v1";
+const CACHE_VERSION = "saathi-v4";
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const OFFLINE_URL = "/offline";
 
 const SHELL_ASSETS = [
   "/",
-  "/chat",
-  "/settings",
   "/offline",
   "/manifest.webmanifest",
   "/logo.svg",
@@ -26,6 +24,10 @@ const SHELL_ASSETS = [
   "/apple-touch-icon-180x180.png",
   "/pwa-192x192.png",
   "/pwa-512x512.png",
+  "/fonts/inter-latin.woff2",
+  "/fonts/noto-sans-devanagari.woff2",
+  "/fonts/jetbrains-mono-latin.woff2",
+  "/fonts/newsreader-latin.woff2",
 ];
 
 const STATIC_FILE_PATTERN =
@@ -51,7 +53,7 @@ self.addEventListener("install", (event) => {
       // at authoring time. Read each route's HTML back and pre-cache the exact
       // scripts/styles it needs so a cold offline launch renders fully.
       await Promise.all(
-        ["/", "/chat", "/settings", "/offline"].map((route) => precacheRouteAssets(route)),
+        ["/", "/offline"].map((route) => precacheRouteAssets(route)),
       );
 
       await self.skipWaiting();
@@ -145,7 +147,7 @@ async function networkFirstNavigation(request) {
     if (offline) return offline;
 
     return new Response(
-      "<!doctype html><meta charset=utf-8><title>Offline</title><body style='font-family:system-ui;background:#0b0b12;color:#f5f5fb;display:grid;place-items:center;min-height:100vh;margin:0'><div style='text-align:center'><h1>Saathi is offline</h1><p style='color:#a7a4c4'>Reconnect to keep talking.</p></div>",
+      "<!doctype html><meta charset=utf-8><title>Offline · Saathi</title><body style='font-family:system-ui;background:#f7f6f3;color:#18181b;display:grid;place-items:center;min-height:100vh;margin:0'><div style='text-align:center'><h1 style='margin:0 0 8px'>Aap offline hain</h1><p style='color:#666460;margin:0'>Reconnect to book a doctor or check the queue.</p></div>",
       { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } },
     );
   }

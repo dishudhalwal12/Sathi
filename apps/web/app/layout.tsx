@@ -2,22 +2,28 @@ import type { Metadata, Viewport } from "next";
 
 import "./globals.css";
 
-import { AppShell } from "@/components/layout/AppShell";
-import { Providers } from "@/components/providers/Providers";
-import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
+import { ServiceWorkerRegistrar } from "@/components/system/ServiceWorkerRegistrar";
 
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3011";
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 
 export const metadata: Metadata = {
   metadataBase: new URL(APP_URL),
   applicationName: "Saathi",
   title: {
-    default: "Saathi — your bilingual voice companion",
+    default: "Saathi — the voice receptionist for Indian clinics",
     template: "%s · Saathi",
   },
   description:
-    "Saathi (साथी) is a bilingual Hindi/English voice companion. Speak naturally, get a warm spoken reply, and keep your conversations — online or offline.",
-  keywords: ["Saathi", "साथी", "voice companion", "Hindi", "bilingual", "PWA", "speech to text"],
+    "Saathi is a bilingual AI clinic receptionist. Speak in Hindi, English or Hinglish to book an appointment, join a token queue, or find the right doctor.",
+  keywords: [
+    "Saathi",
+    "साथी",
+    "clinic receptionist",
+    "doctor appointment",
+    "Hindi voice AI",
+    "token queue",
+    "PWA",
+  ],
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [
@@ -26,26 +32,26 @@ export const metadata: Metadata = {
       { url: "/pwa-192x192.png", sizes: "192x192", type: "image/png" },
     ],
     apple: [{ url: "/apple-touch-icon-180x180.png", sizes: "180x180", type: "image/png" }],
-    other: [{ rel: "mask-icon", url: "/mask-icon.svg", color: "#6d5dfc" }],
+    other: [{ rel: "mask-icon", url: "/mask-icon.svg", color: "#18181B" }],
   },
   appleWebApp: {
     capable: true,
     title: "Saathi",
-    statusBarStyle: "black-translucent",
+    statusBarStyle: "default",
   },
   formatDetection: { telephone: false, email: false, address: false },
   openGraph: {
     type: "website",
     siteName: "Saathi",
-    title: "Saathi — your bilingual voice companion",
+    title: "Saathi — the voice receptionist for Indian clinics",
     description:
-      "Speak Hindi or English. Saathi listens, replies out loud, and remembers your conversations.",
+      "Book a doctor, join the queue, or ask a question — just by speaking Hindi, English or Hinglish.",
     images: [{ url: "/pwa-512x512.png", width: 512, height: 512, alt: "Saathi" }],
   },
   twitter: {
     card: "summary",
-    title: "Saathi — your bilingual voice companion",
-    description: "A voice-first companion that speaks Hindi and English.",
+    title: "Saathi — the voice receptionist for Indian clinics",
+    description: "A bilingual voice receptionist for Indian clinics.",
     images: ["/pwa-512x512.png"],
   },
   robots: { index: true, follow: true },
@@ -55,26 +61,38 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#0b0b12",
-  colorScheme: "dark light",
+  themeColor: "#F7F6F3",
+  colorScheme: "light",
 };
-
-/**
- * Applies the persisted theme before first paint so a light-theme user never
- * sees a dark flash. Mirrors the logic in hooks/useTheme.tsx.
- */
-const THEME_BOOTSTRAP = `(function(){try{var mode=localStorage.getItem("saathi.theme")||"dark";var dark=mode==="system"?window.matchMedia("(prefers-color-scheme: dark)").matches:mode==="dark";var root=document.documentElement;root.classList.toggle("light",!dark);root.dataset.theme=dark?"dark":"light";root.style.colorScheme=dark?"dark":"light";var meta=document.querySelector('meta[name="theme-color"]');if(meta){meta.setAttribute("content",dark?"#0b0b12":"#f5f4fb");}}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
-    <html lang="en-IN" suppressHydrationWarning>
+    <html lang="en-IN">
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP }} />
+        <link
+          rel="preload"
+          href="/fonts/inter-latin.woff2"
+          as="font"
+          type="font/woff2"
+          crossOrigin="anonymous"
+        />
+        <link
+          rel="preload"
+          href="/fonts/noto-sans-devanagari.woff2"
+          as="font"
+          type="font/woff2"
+          crossOrigin="anonymous"
+        />
+        <link
+          rel="preload"
+          href="/fonts/jetbrains-mono-latin.woff2"
+          as="font"
+          type="font/woff2"
+          crossOrigin="anonymous"
+        />
       </head>
-      <body className="min-h-dvh bg-surface-0 text-ink antialiased">
-        <Providers>
-          <AppShell>{children}</AppShell>
-        </Providers>
+      <body className="min-h-dvh bg-canvas font-sans text-ink antialiased">
+        {children}
         <ServiceWorkerRegistrar />
       </body>
     </html>
