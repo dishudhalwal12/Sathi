@@ -159,6 +159,23 @@ if [ -x .tools/bin/pnpm ]; then
 fi
 
 echo
+# --- Docker Desktop ---------------------------------------------------------
+# The one thing that cannot live inside this folder: Docker keeps images,
+# build cache and the database volume in its own VM disk. macOS counts that
+# disk as System Data, so it looks like the project leaked 20+ GB even though
+# the folder is clean. Report it, and point at the one-command fix.
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  vm_disk="$HOME/Library/Containers/com.docker.docker"
+  if [ -e "$vm_disk" ]; then
+    vm_size=$(du -sh "$vm_disk" 2>/dev/null | cut -f1)
+    build_cache=$(docker system df --format '{{.Type}}|{{.Size}}' 2>/dev/null |
+      awk -F'|' 'tolower($1) ~ /build/ {print $2; exit}')
+    note "Docker Desktop VM disk" "present, ${vm_size:-?} (outside folder)"
+    [ -n "$build_cache" ] && note "  of which build cache" "$build_cache"
+    note "  reclaim it with" "./scripts/clean.sh --docker"
+  fi
+fi
+
 if [ "$residue" -eq 0 ]; then
   echo "Result: fully self-contained. Deleting the folder leaves nothing behind."
   if [ "$credential" -eq 1 ]; then

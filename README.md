@@ -103,8 +103,23 @@ Audit it any time:
 ./scripts/footprint.sh --fix    # removes small leftovers
 ```
 
-The only thing that can live outside is the GitHub token in the macOS **Keychain**
+The only small thing that can live outside is the GitHub token in the macOS **Keychain**
 (~0.3 KB, a credential — remove with `security delete-generic-password -s 'gh:github.com'`).
+
+### Docker's disk is the one big exception
+
+Images, build cache and the Postgres volume live in Docker Desktop's own VM disk
+(`~/Library/Containers/com.docker.docker`), which macOS reports as **System Data** — not
+inside this folder, so dragging the folder to the Bin does not free it. A few
+`docker compose build` runs can leave **10–20 GB of build cache** there. Reclaim it with:
+
+```bash
+./scripts/clean.sh --docker     # prunes build cache + unused images/volumes
+```
+
+Your running stack and the `saathi_db` volume are kept. The next build re-downloads pip
+wheels and the Whisper/Kokoro weights. To uninstall for good:
+`docker system prune -af --volumes`, then remove Docker Desktop itself.
 
 ## Models
 
@@ -180,7 +195,7 @@ curl -s -X POST http://localhost:8000/api/tts \
 | `./scripts/check.sh` | Backend lint/compile/tests + web typecheck/build |
 | `./scripts/models.sh` | Download/verify model weights into `.models/` |
 | `./scripts/footprint.sh` | Audit the machine for writes outside this folder |
-| `./scripts/clean.sh` | Reclaim space (`--build`, `--deps`, `--models`, `--all`) |
+| `./scripts/clean.sh` | Reclaim space (`--build`, `--deps`, `--models`, `--docker`, `--all`) |
 | `./scripts/login.sh` | GitHub auth with credentials inside `.cache/gh` |
 
 ## One-click demo (Docker)

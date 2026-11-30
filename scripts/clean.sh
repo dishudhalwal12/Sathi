@@ -6,10 +6,13 @@
 #   ./scripts/clean.sh --deps       # node_modules + caches + venv
 #   ./scripts/clean.sh --models     # .models/ weights
 #   ./scripts/clean.sh --toolchain  # node / uv / python / gh
+#   ./scripts/clean.sh --docker     # Docker build cache + unused images/volumes
 #   ./scripts/clean.sh --all        # everything above (keeps git history)
 #   ./scripts/clean.sh --dry-run
 #
-# Nothing outside this folder is touched. Tracked files are never deleted.
+# Nothing outside this folder is touched — except --docker, which prunes
+# Docker Desktop's own VM disk (that disk is the one thing the repo cannot
+# keep inside the folder; it can grow by 10-20 GB across rebuilds).
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
@@ -29,10 +32,11 @@ for arg in "$@"; do
     --deps) mode="deps" ;;
     --models) mode="models" ;;
     --toolchain) mode="toolchain" ;;
+    --docker) mode="docker" ;;
     --all) mode="all" ;;
     --dry-run) dry_run=1 ;;
     -h | --help)
-      sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *) echo "Unknown option: $arg" >&2; exit 1 ;;
@@ -47,6 +51,61 @@ case "$mode" in
   toolchain) targets=("${TOOLCHAIN[@]}") ;;
   all) targets=("${DEPS[@]}" "${MODELS[@]}" "${TOOLCHAIN[@]}" "${BUILD[@]}") ;;
 esac
+
+# --- Docker Desktop ------------------------------------------------------
+# Images, build cache and the Postgres volume live inside Docker's own VM
+# disk (~/Library/Containers/com.docker.docker), not in this folder, so
+# "Move to Bin" cannot reclaim them. The build cache alone reaches 15+ GB
+# after a few `docker compose build` runs, which macOS reports as System Data.
+if [ "$mode" = "docker" ]; then
+  if ! command -v docker >/dev/null 2>&1; then
+    echo "Docker is not installed — nothing to clean." >&2
+    exit 0
+  fi
+  if ! docker info >/dev/null 2>&1; then
+    echo "Docker Desktop is not running — start it, then re-run." >&2
+    exit 1
+  fi
+
+  vm_disk="$HOME/Library/Containers/com.docker.docker"
+  before_docker=$(du -sk "$vm_disk" 2>/dev/null | cut -f1 || echo 0)
+
+  echo "Docker Desktop currently:"
+  docker system df
+  echo
+  echo "This keeps running containers and their volumes (your saathi_db data)."
+  echo "It removes: unused build cache, stopped containers, unused images and volumes."
+
+  if [ "$dry_run" -eq 1 ]; then
+    echo
+    echo "Dry run — nothing deleted."
+    exit 0
+  fi
+
+  printf '\nProceed? [y/N] '
+  read -r reply
+  case "$reply" in
+    [yY] | [yY][eE][sS]) ;;
+    *)
+      echo "Cancelled."
+      exit 0
+      ;;
+  esac
+
+  docker builder prune -af
+  docker container prune -f
+  docker image prune -af
+  docker volume prune -af
+
+  after_docker=$(du -sk "$vm_disk" 2>/dev/null | cut -f1 || echo 0)
+  freed=$(((before_docker - after_docker) / 1024))
+  echo
+  echo "Docker VM disk: $(echo "$before_docker" | awk '{printf "%.1f GB", $1/1048576}') -> $(echo "$after_docker" | awk '{printf "%.1f GB", $1/1048576}') (reclaimed ~${freed} MB on disk)"
+  echo "macOS may take a minute to refresh the System Data figure."
+  echo
+  echo "Next rebuild will re-download pip wheels and the Whisper/Kokoro weights."
+  exit 0
+fi
 
 existing=()
 for t in "${targets[@]}"; do
