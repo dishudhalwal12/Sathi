@@ -1,38 +1,95 @@
-# Saathi — build plans
+# Saathi — build plans & working state
 
-Two workstreams, two owners, one contract. Read the plan for your role, then keep §5
-("contract freeze") in `person-1-build-plan.md` open in a tab.
+Two workstreams, two owners, one contract.
 
-| File | Owner | Covers |
+| File | Owner | What it is |
 | --- | --- | --- |
-| [`person-1-build-plan.md`](./person-1-build-plan.md) | **Person 1** | `database/`, `apps/backend/`, voice pipeline (STT → LLM → TTS), `docker-compose.yml`, deploy |
-| [`person-2-build-plan.md`](./person-2-build-plan.md) | **Person 2** | `apps/web/` — patient voice PWA `/`, doctor dashboard `/doctor`, walk-in QR `/checkin/[doctorId]` |
+| [`person-1-build-plan.md`](./person-1-build-plan.md) | **Vishi (Person 1)** | Backend, database, voice pipeline, Docker, deploy. The backend task plan. |
+| [`person-2-build-plan.md`](./person-2-build-plan.md) | **Person 2** | The original frontend task brief (from `docs/build-plans`, kept for context). |
+| [`person-2-web-phases.md`](./person-2-web-phases.md) | **Person 2** | What was actually built, phase by phase, with completion state. |
+| [`prd-status.md`](./prd-status.md) | **Both** | Honest PRD audit: done / left / on-track, verified against the repo. |
+| [`voice-ws-contract.md`](./voice-ws-contract.md) | **Both** | Exact `/ws/voice` frames, audio formats, reconnect and interrupt semantics. |
+| [`phase-4-bucket-list.md`](./phase-4-bucket-list.md) | **Both** | Inputs required before Phase 4: Supabase, OpenRouter, models, hosting, contract decisions. |
 
-Spec: [`../SAATHI_PRD_TRD.txt`](../SAATHI_PRD_TRD.txt) (PRD + TRD, §1–§7).
+Spec: [`../SAATHI_PRD_TRD.txt`](../SAATHI_PRD_TRD.txt) (§1–§7).
 
-## The three rules that keep this parallel
+## Current state (2026-11-30)
 
-1. **Contract before code.** The API shapes and WebSocket frames live in
-   `person-1-build-plan.md` §5. Person 1 owns changes; Person 2 codes against it with mocks.
-2. **Never edit the other person's folder.** `apps/web/` is Person 2's; `apps/backend/` and
-   `database/` are Person 1's. Contract changes are messages, not commits.
-3. **The judge sentence decides priority:** `docker compose up --build` with no `.env` and no
-   API keys must reach `http://localhost:3000` with seeded doctors and a working Hindi voice
-   booking. Anything that does not serve that sentence is optional.
+- `main` now carries the merged frontend work: Phase 1 (foundation + patient shell),
+  Phase 2 (live voice transport + mic), Phase 3 (doctor workspace) and the early walk-in
+  check-in page so the QR poster works.
+- The frontend runs fully in **mock mode** with no backend. Live mode is typed, tested against a
+  fake socket, and waits on the clinic backend.
+- Vishi's `docs/build-plans` branch (Person 1 plan + `scripts/dev.ps1`) was merged into `main`.
+  **As of this merge, no backend clinic code exists on the remote** — only the plan and old
+  companion backend. The backend branch (suggested `feat/backend-clinic-api`) must be pushed
+  before live integration.
+- The exact UI↔backend differences to settle are in
+  [`phase-4-bucket-list.md` §2](./phase-4-bucket-list.md#2-contract-reconciliation-before-integration-p0--decide-then-freeze).
 
-## Owner decisions to confirm together (open)
+## Branches & merge flow
 
-| # | Question | Proposed answer |
-| --- | --- | --- |
-| 1 | Migrate `apps/web` in place, or a second app? | In place — one app, one deploy |
-| 2 | Postgres or SQLite for the demo? | Postgres in `docker compose`; SQLite for fast local dev |
-| 3 | Web dev port | `3000` (align `NEXT_PUBLIC_APP_URL`, which currently says 3011) |
-| 4 | Keep the old `/chat` + `/settings` routes? | Keep until the 3 clinic routes exist, then retire |
-| 5 | Who gets repo access | You are already a collaborator with Write; no fork needed |
+| Branch | Purpose |
+| --- | --- |
+| `main` | Integration branch. Green CI, both partners pull from here. |
+| `feat/backend-clinic-api` *(Vishi)* | Schema, clinic REST, `/ws/voice`, Docker. |
+| `feat/web-clinic-phase3` *(Person 2)* | Merged into `main`; kept for review/history. |
+| `docs/build-plans` *(Vishi)* | Plans only; merged into `main`. |
 
-## Branches
+Rules:
 
-- `main` — protected; currently only the initial `README.md` commit.
-- `feat/pwa-foundation` — the working branch the code actually lives on.
-- `docs/build-plans` — these two plans.
-- Then: `feat/backend-clinic-api` (Person 1) and `feat/web-clinic-ui` (Person 2).
+1. **Never push directly to `main` again.** One PR per epic into `main`; CI must pass.
+2. **Do not edit the other owner's folder.** `apps/web/` is Person 2; `apps/backend/`,
+   `database/`, `docker-compose.yml` are Person 1. Contract changes are messages + docs edits.
+3. **Pull `main` before starting work**, and open the PR early. Keep PRs under ~400 changed lines.
+4. **`main` must stay demoable.** A broken backend must not break mock mode; the web app's mock
+   switch (`?mock=1`, default) stays available.
+5. **Contract first.** `apps/web/lib/types.ts` and `voice-ws-contract.md` are the freeze points.
+
+### Person 1 pull + run (after this merge)
+
+```powershell
+git switch main
+git pull --ff-only origin main
+# own branch for backend work
+git switch -c feat/backend-clinic-api
+.\scripts\dev.ps1                 # API :8000 + web :3000
+cd apps\web; npm run typecheck; npm run build
+```
+
+```bash
+# macOS/Linux equivalent
+git switch main && git pull --ff-only origin main
+source scripts/dev-env.sh
+./scripts/dev.sh
+```
+
+### Person 2 pull + verify
+
+```bash
+git switch main && git pull --ff-only origin main
+cd apps/web
+npm run typecheck
+npm run build
+```
+
+The web app defaults to mock mode. `?mock=0` turns live mode on; it will show a clear error until
+the clinic API and `/ws/voice` are running.
+
+## Judge sentence (unchanged)
+
+> `docker compose up --build` with no `.env` and no API keys must reach
+> `http://localhost:3000` with seeded doctors and a working Hindi voice booking.
+
+Anything that does not serve that sentence is optional. Phase 4 is the bridge from the current
+mock-complete frontend to that live, zero-key container.
+
+## Open decisions
+
+See [`phase-4-bucket-list.md`](./phase-4-bucket-list.md). The immediate ones:
+
+1. Supabase: **Postgres only** (current plan) or also Auth/Storage?
+2. TTS engine: **Kokoro CPU** (judge-safe) or Veena (better prosody, GPU/Apple Silicon).
+3. Voice ticket endpoint vs direct `/ws/voice?patient_id=&city=` for the demo.
+4. Doctor authentication before a public link, or demo login gated by `ENABLE_DEMO_LOGIN`.
+5. Who hosts the long-running backend + domain/TLS for the phone/mic demo.

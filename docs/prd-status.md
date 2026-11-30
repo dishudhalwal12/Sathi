@@ -1,6 +1,6 @@
 # SAATHI — PRD status & phase tracking
 
-**As of:** 2026-11-30 · **Web branch:** `feat/web-clinic-phase3`
+**As of:** 2026-11-30 · **Integration branch:** `main` (Phase 3 + `docs/build-plans` merged)
 **Sources:** `SAATHI_PRD_TRD.txt`, `PRD_REVIEW_v2.md`, `PRD_REVIEW_v3.md`, and a direct audit
 of `apps/web/`, `apps/backend/`, `docker-compose.yml` and the repo root.
 
@@ -14,6 +14,11 @@ of `apps/web/`, `apps/backend/`, `docker-compose.yml` and the repo root.
 | Can we demo live voice against the backend? | **No.** The browser transport is ready, but `/ws/voice`, the voice ticket endpoint and every clinic REST endpoint are missing. Live mode fails gracefully and tells the user to type. |
 
 The short version: **the frontend contract is done; the critical path is now Person 1.**
+
+> **Merge note (2026-11-30):** Vishi's `origin/docs/build-plans` was inspected and merged. It
+> contained only the Person 1/Person 2 plans and `scripts/dev.ps1` — **no backend code**. The
+> backend branch must still be pushed. Exact contract differences to settle are in
+> [`phase-4-bucket-list.md` §2](phase-4-bucket-list.md#2-contract-reconciliation-before-integration-p0--decide-then-freeze).
 
 ---
 
