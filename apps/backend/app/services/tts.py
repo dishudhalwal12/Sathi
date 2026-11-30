@@ -226,10 +226,12 @@ class TTSService:
         voice: str | None = None,
         speed: float | None = None,
     ) -> SynthesizedAudio:
-        """Render ``text`` to a 16-bit PCM WAV clip."""
-        if not self.available:
-            raise ModelUnavailableError(self._unavailable_message())
+        """Render ``text`` to a 16-bit PCM WAV clip.
 
+        Input validation (unknown voice, empty text) runs *before* the model
+        availability check so callers always get a 422 for a bad request, even
+        on a machine where the model files were never downloaded.
+        """
         voices = await self.get_voices()
         voice_ids = [info.id for info in voices]
 
@@ -251,6 +253,9 @@ class TTSService:
         prepared_text, truncated = self._prepare_text(text)
         if not prepared_text:
             raise InvalidRequestError("Nothing to synthesize: the text is empty after cleaning.")
+
+        if not self.available:
+            raise ModelUnavailableError(self._unavailable_message())
 
         model = await self._ensure_model()
         speed_value = self._clamp_speed(speed)
