@@ -1,0 +1,52 @@
+name: Feature request
+description: Suggest a feature or improvement for Sathi.
+title: 'feat: '
+labels: ['enhancement', 'needs-triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep it short: what problem, what solution, how would we know it works?
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is painful or missing today?
+      placeholder: As a user I cannot…
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      placeholder: Add a screen that…
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      placeholder: We could also…
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Hackathon priority
+      options:
+        - Must have (demo blocker)
+        - Should have
+        - Nice to have
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: pwa
+    attributes:
+      label: PWA impact
+      options:
+        - label: Works offline
+        - label: Needs new icons / manifest change
+        - label: Needs a new cached API route
