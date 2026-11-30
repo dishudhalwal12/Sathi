@@ -85,6 +85,7 @@ apps/web/public/landing/saathi/
 # PRD reviews, the source spec, build plans and phase status notes. They stay
 # on the author's machine under .internal/ and are not part of the repository.
 .internal/
+.vscode/
 PRD_REVIEW*.md
 SAATHI_PRD_TRD.txt
 docs/backend-status.md
