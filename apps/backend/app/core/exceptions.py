@@ -52,3 +52,31 @@ class NotFoundError(SaathiError):
 
     status_code = 404
     code = "not_found"
+
+
+class UnauthorizedError(SaathiError):
+    """The 3-field patient login did not match (deliberately vague)."""
+
+    status_code = 401
+    code = "invalid_credentials"
+
+
+class ConflictError(SaathiError):
+    """A concurrent write won the race; the client should retry."""
+
+    status_code = 409
+    code = "conflict"
+
+
+class ClinicClosedError(SaathiError):
+    """The clinic is not accepting walk-ins (paused, closed, or full)."""
+
+    status_code = 409
+    code = "clinic_not_accepting"
+
+
+class ForbiddenError(SaathiError):
+    """The feature is disabled on this deployment (e.g. demo login in prod)."""
+
+    status_code = 403
+    code = "forbidden"

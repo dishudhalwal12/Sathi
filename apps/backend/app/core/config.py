@@ -44,6 +44,27 @@ def resolve_path(value: str | Path | None, default: Path) -> Path:
     return path.resolve()
 
 
+_POSTGRES_SCHEMES = ("postgres://", "postgresql://")
+
+
+def normalise_database_url(url: str) -> str:
+    """Return a driver-qualified async URL for SQLAlchemy.
+
+    Handles the three shapes people actually paste into ``DATABASE_URL``:
+    ``postgres://`` (Heroku-style snippets), ``postgresql://`` (psql, Supabase
+    docs) and ``sqlite:///``. An already-qualified URL is returned untouched.
+    """
+    value = (url or "").strip()
+    if not value:
+        return value
+    for scheme in _POSTGRES_SCHEMES:
+        if value.startswith(scheme):
+            return f"postgresql+asyncpg://{value.split('://', 1)[1]}"
+    if value.startswith("sqlite://") and not value.startswith("sqlite+aiosqlite://"):
+        return value.replace("sqlite://", "sqlite+aiosqlite://", 1)
+    return value
+
+
 class Settings(BaseSettings):
     """Typed, validated runtime configuration."""
 
@@ -72,10 +93,24 @@ class Settings(BaseSettings):
         "http://localhost:5173,http://127.0.0.1:5173"
     )
     warm_models: bool = True
+    #: Signs short-lived voice-socket tickets. Override in any shared deployment.
+    session_secret: str = "dev-insecure-session-secret-change-me"
 
     # --- Storage -----------------------------------------------------------
     #: Async SQLAlchemy URL. Defaults to a SQLite file inside the repo cache.
+    #: Supabase: postgresql+asyncpg://postgres.<ref>:<pwd>@aws-0-<region>.pooler.supabase.com:6543/postgres
     database_url: str | None = None
+    db_pool_size: int = Field(default=5, ge=1, le=50)
+    db_max_overflow: int = Field(default=5, ge=0, le=50)
+    #: asyncpg prepared-statement cache size. Unset = auto (off for poolers on :6543).
+    db_statement_cache_size: int | None = Field(default=None, ge=0)
+    #: asyncpg SSL mode. Unset = require for remote hosts, off for local/unix.
+    db_ssl: Literal["require", "prefer", "disable"] | None = None
+
+    # --- Hackathon switches --------------------------------------------------
+    #: True on judge/demo deployments; real doctor auth is out of PRD scope.
+    demo_mode: bool = True
+    enable_demo_login: bool = True
 
     # --- LLM (OpenRouter is OpenAI-compatible) -----------------------------
     openrouter_api_key: str | None = None
@@ -138,9 +173,25 @@ class Settings(BaseSettings):
 
     @property
     def resolved_database_url(self) -> str:
-        if self.database_url and self.database_url.strip():
-            return self.database_url.strip()
-        return f"sqlite+aiosqlite:///{DEFAULT_DATA_DIR / 'saathi.db'}"
+        """Driver-qualified URL, defaulting to a repo-local SQLite file."""
+        raw = (self.database_url or "").strip()
+        if not raw:
+            return f"sqlite+aiosqlite:///{DEFAULT_DATA_DIR / 'saathi.db'}"
+        return normalise_database_url(raw)
+
+    @property
+    def is_sqlite(self) -> bool:
+        """True for the local dev default (schema comes from ``create_all``)."""
+        return self.resolved_database_url.startswith("sqlite")
+
+    @property
+    def is_pooled_database(self) -> bool:
+        """True for Supabase's *transaction* pooler (port 6543).
+
+        Session mode (port 5432) keeps session state, so prepared statements work
+        there; only the transaction pooler needs ``statement_cache_size=0``.
+        """
+        return ":6543" in self.resolved_database_url
 
     @property
     def data_dir(self) -> Path:

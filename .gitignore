@@ -64,3 +64,6 @@ pnpm-debug.log*
 # --- Misc ------------------------------------------------------------------
 *.tsbuildinfo
 stats.html
+
+# pytest basetemp artefacts
+apps/backend/pytest-of-*/

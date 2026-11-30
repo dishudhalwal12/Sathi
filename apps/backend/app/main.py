@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 
 from app import __version__
 from app.api.router import api_router
+from app.api.routes.voice import ws_router as voice_router
 from app.core.config import Settings, get_settings
 from app.core.exceptions import SaathiError
 from app.core.logging import configure_logging
@@ -149,6 +150,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     app.include_router(api_router, prefix=settings.api_prefix)
+    # The voice socket lives at the root (``/ws/voice``), not under ``/api`` — the
+    # browser client derives it from NEXT_PUBLIC_WS_URL.
+    app.include_router(voice_router)
     return app
 
 
