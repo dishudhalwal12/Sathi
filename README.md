@@ -1,16 +1,151 @@
-<div align="left">
-    <picture>
-        <img alt="Saathi app icon" src="apps/web/public/pwa-192x192.png" width="96" height="96">
-    </picture>
+<p align="center">
+  <img src="https://capsule-render.vercel.app/api?type=waving&color=0:6D5DFC,100:FF7A59&height=130&section=header" alt="Saathi banner" width="100%" />
+</p>
 
-<h1>Saathi</h1>
+<p align="center">
+  <img src="apps/web/public/pwa-192x192.png" alt="Saathi logo" width="112" />
+</p>
 
-[![MIT Licensed](https://img.shields.io/badge/license-MIT-brightgreen.svg?style=flat-square)](LICENSE)
-[![CI](https://github.com/dishudhalwal12/Sathi/actions/workflows/ci.yml/badge.svg)](https://github.com/dishudhalwal12/Sathi/actions/workflows/ci.yml)
+<h1 align="center">Saathi</h1>
 
-</div>
+<p align="center">
+  <a href="https://github.com/dishudhalwal12/Sathi">
+    <img src="https://readme-typing-svg.demolab.com?font=Inter&weight=600&size=24&duration=3000&pause=900&color=6D5DFC&center=true&vCenter=true&width=780&lines=Voice+reception+for+small+clinics;Hindi+%2B+English+in+one+conversation;Appointments%2C+token+queues%2C+walk-ins;Runs+without+an+LLM+key" alt="Saathi: voice reception for small clinics" />
+  </a>
+</p>
 
-Saathi is the reception desk for a small clinic. A patient speaks Hindi or English, and Saathi books an appointment, adds them to a doctor's token queue, or shows the 108 emergency notice. Doctors use the same app to call the next patient, check appointments, search call transcripts and print a walk-in QR poster.
+<p align="center">
+  <img src="https://img.shields.io/badge/Next.js-15-000000?style=for-the-badge&logo=nextdotjs&logoColor=white" alt="Next.js 15" />
+  <img src="https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=20232A" alt="React 19" />
+  <img src="https://img.shields.io/badge/FastAPI-0.165-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI 0.165" />
+  <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.12" />
+  <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL 16" />
+  <img src="https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker Compose" />
+</p>
+
+<p align="center">
+  <a href="https://github.com/dishudhalwal12/Sathi/actions/workflows/ci.yml"><img src="https://github.com/dishudhalwal12/Sathi/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6D5DFC?style=for-the-badge" alt="MIT license" /></a>
+  <a href="https://github.com/dishudhalwal12/Sathi/stargazers"><img src="https://img.shields.io/github/stars/dishudhalwal12/Sathi?style=for-the-badge&color=FF7A59" alt="GitHub stars" /></a>
+  <a href="https://github.com/dishudhalwal12/Sathi/forks"><img src="https://img.shields.io/github/forks/dishudhalwal12/Sathi?style=for-the-badge&color=18181B" alt="GitHub forks" /></a>
+  <a href="https://github.com/dishudhalwal12/Sathi/commits/main"><img src="https://img.shields.io/github/last-commit/dishudhalwal12/Sathi?style=for-the-badge&color=6D5DFC" alt="Last commit" /></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start"><img src="https://img.shields.io/badge/Quick_start-6D5DFC?style=for-the-badge" alt="Quick start" /></a>
+  <a href="#features"><img src="https://img.shields.io/badge/Features-FF7A59?style=for-the-badge" alt="Features" /></a>
+  <a href="#api"><img src="https://img.shields.io/badge/API-18181B?style=for-the-badge" alt="API" /></a>
+  <a href="docs/README.md"><img src="https://img.shields.io/badge/Docs-6D5DFC?style=for-the-badge" alt="Documentation" /></a>
+</p>
+
+## What is Saathi?
+
+Saathi is a voice receptionist for small clinics in India. A patient opens the app, taps the orb and speaks in Hindi, English or a mix of both. Saathi finds the right doctor, books a slot, or issues a token for the walk-in queue. If the patient describes an emergency, it stops the booking flow and shows the 108 instruction.
+
+The same app gives the clinic a doctor dashboard for the live queue, appointments, patient calls and a printable QR poster. A patient who scans the poster can check in from their phone and watch the ticket update on its own.
+
+The demo runs without an LLM key, a model download or a `.env` file. The deterministic receptionist handles the booking path, and the voice stack falls back to local Whisper and Kokoro.
+
+> **Try it in one command:** `./scripts/up.sh` starts the Docker stack and opens `http://localhost:3000`.
+
+## Features
+
+| Area | What it does |
+| --- | --- |
+| Voice reception | Push-to-talk recording, live transcript, text fallback, barge-in and reconnect |
+| Booking | Finds a doctor by city or speciality, checks open slots, confirms and writes a booking |
+| Token queue | Issues unique daily tokens, shows the current token and an estimated wait |
+| Safety | Matches emergency phrases in Hindi, English and Hinglish before the model runs, and handles negation |
+| Doctor dashboard | Live queue, call-next, appointments, patient search, call transcripts, QR poster and settings |
+| Walk-in check-in | QR form, token or slot ticket, and a status page with polling |
+| PWA | Installable shell, offline page and self-hosted fonts |
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph Client
+        L["Landing /"]
+        P["Patient /patient"]
+        D["Doctor /doctor"]
+        C["Check-in /checkin/:id"]
+        T["Ticket /token"]
+    end
+
+    subgraph API["FastAPI"]
+        R["REST /api"]
+        W["WS /ws/voice"]
+        A["Clinic agent"]
+        S["Safety filter"]
+    end
+
+    subgraph Speech
+        STT["faster-whisper + VAD"]
+        TTS["Kokoro, Sarvam or Edge"]
+    end
+
+    DB[("Postgres or SQLite")]
+    LLM["Optional LLM"]
+
+    P -->|REST| R
+    P -->|audio| W
+    W -->|text and voice| P
+    D --> R
+    C --> R
+    T --> R
+    W --> S
+    S --> A
+    A --> DB
+    A -. tool calls .-> LLM
+    W --> STT
+    W --> TTS
+```
+
+The browser sends recorded audio over `/ws/voice`. The backend transcribes it, runs the safety filter, lets the clinic agent book or answer, then streams text and PCM audio back on the same socket. REST endpoints cover signup, doctor lookup, check-in, queue status and history.
+
+## Voice loop
+
+```mermaid
+sequenceDiagram
+    actor Patient
+    participant Web as Next.js PWA
+    participant API as FastAPI
+    participant STT as Whisper
+    participant Agent as Clinic agent
+    participant TTS as TTS engine
+
+    Patient->>Web: Tap Ask and speak
+    Web->>API: WS /ws/voice audio chunks
+    API->>STT: Transcribe
+    STT-->>API: Hindi or English text
+    API->>Agent: Detect emergency, book or answer
+    Agent-->>API: Reply text and booking
+    API->>TTS: Synthesize reply
+    TTS-->>API: PCM audio
+    API-->>Web: assistant_message, audio_chunk, audio_end
+    Web-->>Patient: Streamed voice and transcript
+```
+
+## Screens
+
+| Route | What the user sees |
+| --- | --- |
+| `/` | Static landing page with links to the patient and doctor flows |
+| `/patient` | Voice orb, transcript, auth modal, booking card, text input and the 108 notice |
+| `/doctor` | Demo login, live queue, appointments, patients, QR poster and clinic settings |
+| `/checkin/[doctorId]` | Walk-in form and a token or slot ticket |
+| `/token` | Ticket status with queue polling |
+
+## Tech stack
+
+| Layer | Stack |
+| --- | --- |
+| Web | Next.js 15 App Router, React 19, Tailwind CSS v4, TypeScript |
+| API | FastAPI 0.165, Pydantic v2, async SQLAlchemy |
+| Speech | faster-whisper small int8, Silero VAD, Kokoro ONNX, optional Sarvam and Edge TTS |
+| Agent | Deterministic state machine with optional OpenRouter or OpenCode tool calling |
+| Data | PostgreSQL 16 in Docker, SQLite for local development, Supabase supported |
+| Delivery | Docker Compose, GitHub Actions and a prebuilt API image on GHCR |
 
 ## Requirements
 
@@ -42,6 +177,8 @@ source scripts/dev-env.sh
 
 `setup.sh` installs Node, npm, uv, Python 3.12 and the model weights under `.tools/`, `.venv/`, `.cache/` and `.models/`. Nothing goes into a global prefix. The model download is about 600 MB; `./scripts/setup.sh --skip-models` skips it when you only need the API and UI.
 
+The toolchain stays inside the checkout. `scripts/footprint.sh` audits the machine for writes outside the repository, and `scripts/clean.sh` removes build output, dependencies, models or Docker cache when you need the space back.
+
 ## Configuration
 
 The Docker stack runs without a `.env` file or API keys. Copy `.env.example` to `.env` only when you need to change a default or add a provider key.
@@ -49,6 +186,7 @@ The Docker stack runs without a `.env` file or API keys. Copy `.env.example` to 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `OPENROUTER_API_KEY` | unset | Adds a real LLM. Without it, the deterministic receptionist still books. |
+| `OPENCODE_API_KEY` | unset | Alternative provider for the clinic agent. |
 | `DATABASE_URL` | SQLite in `./data` | Postgres URL for hosted use. Docker sets its own. |
 | `STT_MODEL` | `Systran/faster-whisper-small` | Whisper weights used by the API. |
 | `TTS_ENGINE` | `auto` | One of `sarvam`, `edge`, `kokoro` or `auto`. |
@@ -70,33 +208,93 @@ To try the patient flow:
 4. Send `Bukhar aur kamzori hai` to join Dr. Mahesh's token queue.
 5. Send `seene mein dard aur saans nahi aa rahi` to see the 108 notice.
 
-Open `/doctor` and pick a seeded doctor to see the live queue, appointments, patient calls and the printable QR poster.
+Open `/doctor` and pick a seeded doctor to see the live queue, appointments, patient calls and the printable QR poster. The seeded data includes six clinics in Jaipur and Delhi.
 
-## What it does
+## API
 
-- Patient voice reception on `/patient` with push-to-talk, a live transcript, a text fallback, booking cards and the emergency notice.
-- A clinic agent that books slots, allocates token numbers and answers questions about doctors and timings. The mock mode runs the same flows in the browser without a backend.
-- A doctor dashboard on `/doctor` with the queue, call-next, appointments, patient search, transcripts, QR poster and clinic settings.
-- Walk-in check-in on `/checkin/[doctorId]` with a token or slot ticket and queue polling on `/token`.
-- An installable PWA with a hand-written service worker and an offline shell.
+Base URL `http://localhost:8000`. Interactive docs live at `/docs`.
 
-## Routes
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/health` | Status, model readiness and database health |
+| `GET` | `/api/config` | App, voice and feature configuration |
+| `POST` | `/api/patients/signup` | Create a patient |
+| `POST` | `/api/patients/login` | Find an existing patient |
+| `GET` | `/api/patients/{id}/history` | Patient bookings and calls |
+| `POST` | `/api/patients/{id}/voice-ticket` | Short-lived ticket for the voice socket |
+| `POST` | `/api/doctors/demo-login` | One-click login into a seeded clinic |
+| `POST` | `/api/doctors/onboard` | Register a clinic |
+| `GET` | `/api/doctors/{id}/dashboard` | Queue, appointments and patient data |
+| `PATCH` | `/api/doctors/{id}/availability` | Bookings, hours, fee and clinic mode |
+| `POST` | `/api/doctors/{id}/queue/next` | Call the next token |
+| `GET` | `/api/doctors/{id}/appointments` | Slot grid for one day |
+| `GET` | `/api/doctors/{id}/patients` | Search patients by name, mobile or Saathi ID |
+| `POST` | `/api/checkin/{doctorId}` | Walk-in check-in |
+| `GET` | `/api/checkin/{doctorId}/status` | Queue status for a ticket |
+| `WS` | `/ws/voice` | Bidirectional voice session |
+| `POST` | `/api/stt` | Transcribe an audio file |
+| `POST` | `/api/tts` | Synthesize speech |
+| `GET` | `/api/tts/voices` | Available voices |
 
-| Route | Purpose |
+```bash
+curl -s http://localhost:8000/api/health | jq
+curl -s http://localhost:8000/api/config | jq
+```
+
+## Project structure
+
+```text
+.
+├── apps/
+│   ├── backend/            # FastAPI, clinic API, voice pipeline
+│   │   ├── app/            # routes, services, schemas, prompts
+│   │   ├── tests/          # pytest suite
+│   │   └── Dockerfile
+│   └── web/                # Next.js 15 App Router PWA
+│       ├── app/            # landing, patient, doctor, check-in, token
+│       ├── components/     # patient, doctor and UI primitives
+│       ├── hooks/          # voice call, recorder, dashboard, appointments
+│       ├── lib/            # API client, mock data, audio, voice transport
+│       └── public/         # icons, fonts, service worker, landing assets
+├── database/               # init.sql and seed_demo.sql
+├── docker/                 # web Dockerfile
+├── docs/                   # voice contract and technical notes
+├── scripts/                # setup, up, dev, check, models, clean
+├── docker-compose.yml      # db, migrate, api and web services
+└── .env.example
+```
+
+## Models
+
+Model weights stay in `.models/` and are never committed.
+
+| Model | Location | Used by |
+| --- | --- | --- |
+| `Systran/faster-whisper-small` | `.models/huggingface/` | Speech to text, CPU |
+| `kokoro-v1.0.int8.onnx` and `voices-v1.0.bin` | `.models/kokoro/` | Offline text to speech |
+| `maya-research/veena-tts` | `.models/huggingface/` | Optional expressive TTS on Apple Silicon |
+
+```bash
+./scripts/models.sh            # download the default models
+./scripts/models.sh --verify   # report what is present
+./scripts/models.sh --large    # add faster-whisper-large-v3-turbo
+./scripts/models.sh --veena    # add Veena TTS and the SNAC codec
+```
+
+When a model is missing, the API still starts. `/api/health` reports the missing part, and the affected endpoint returns a 503 with the path it expected.
+
+## Scripts
+
+| Script | What it does |
 | --- | --- |
-| `/` | Static landing page |
-| `/patient` | Patient voice and text reception |
-| `/doctor` | Doctor dashboard |
-| `/checkin/[doctorId]` | Walk-in check-in |
-| `/token` | Ticket status after check-in |
-
-## Documentation
-
-- [`docs/README.md`](docs/README.md): build plans, current state and open decisions.
-- [`docs/voice-ws-contract.md`](docs/voice-ws-contract.md): `/ws/voice` frames, audio formats and reconnect rules.
-- [`apps/web/README.md`](apps/web/README.md): frontend routes, design system and mock flows.
-- [`apps/backend/README.md`](apps/backend/README.md): API surface, models and backend tests.
-- [`database/README.md`](database/README.md): schema, Supabase setup and seed data.
+| `./scripts/setup.sh` | Install the toolchain, dependencies and models inside the repository |
+| `./scripts/up.sh` | Start the Docker stack and open the browser |
+| `./scripts/dev.sh` | Run the API and web app together |
+| `./scripts/check.sh` | Run backend and web quality gates |
+| `./scripts/models.sh` | Download or verify model weights |
+| `./scripts/footprint.sh` | Audit writes outside the repository |
+| `./scripts/clean.sh` | Reclaim space from builds, dependencies or Docker |
+| `./scripts/login.sh` | GitHub auth with credentials under `.cache/gh` |
 
 ## Testing
 
@@ -105,6 +303,8 @@ Open `/doctor` and pick a seeded doctor to see the live queue, appointments, pat
 ```
 
 That runs the backend byte-compile, Ruff and pytest, then the web typecheck and production build. Use `./scripts/check.sh --backend` or `--web` for one half.
+
+The same checks run in GitHub Actions on every push to `main` and every pull request.
 
 ## Docker stack
 
@@ -119,34 +319,6 @@ docker compose logs -f       # follow logs
 Ports are configurable with `API_PORT` and `WEB_PORT`. The database port is not published; use `docker compose exec db psql -U saathi -d saathi`.
 
 Apple Silicon builds the API image locally instead of pulling the amd64 image, because Whisper and Kokoro are slow under emulation. Docker images and the Postgres volume live in Docker's VM disk. `./scripts/clean.sh --docker` reclaims that space and keeps the running stack.
-
-## Project structure
-
-```text
-.
-├── apps/
-│   ├── backend/            # FastAPI, clinic API, voice pipeline
-│   └── web/                # Next.js 15 App Router PWA
-├── database/               # init.sql and seed_demo.sql
-├── docker/                 # web Dockerfile
-├── docs/                   # plans, contracts and status
-├── scripts/                # setup, up, dev, check, models, clean
-├── docker-compose.yml      # db, migrate, api and web services
-└── .env.example
-```
-
-## Scripts
-
-| Script | What it does |
-| --- | --- |
-| `./scripts/setup.sh` | Install the toolchain, dependencies and models inside the repository |
-| `./scripts/up.sh` | Start the Docker stack and open the browser |
-| `./scripts/dev.sh` | Run the API and web app together |
-| `./scripts/check.sh` | Run backend and web quality gates |
-| `./scripts/models.sh` | Download or verify model weights |
-| `./scripts/footprint.sh` | Audit writes outside the repository |
-| `./scripts/clean.sh` | Reclaim space from builds, dependencies or Docker |
-| `./scripts/login.sh` | GitHub auth with credentials under `.cache/gh` |
 
 ## If the one-click start fails
 

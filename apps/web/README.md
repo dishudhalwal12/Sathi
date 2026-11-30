@@ -1,16 +1,13 @@
-# Saathi — web app (Person 2)
+# Saathi web app
 
-The unified clinic web app: a patient **voice reception** (`/`), a doctor dashboard
-(`/doctor`, Phase 3) and a walk-in QR check-in PWA (`/checkin/[doctorId]`, Phase 4).
-Built with **Next.js 15 (App Router)**, **React 19**, **Tailwind CSS v4** and a
-hand-written service worker.
+The clinic web app: a static landing page (`/`), patient voice reception
+(`/patient`), a doctor dashboard (`/doctor`) and a walk-in QR check-in flow
+(`/checkin/[doctorId]`). Built with Next.js 15 (App Router), React 19, Tailwind CSS v4
+and a hand-written service worker.
 
-The build is split into four phases — see
-[`docs/person-2-web-phases.md`](../../docs/person-2-web-phases.md).
-
-**Current phase: 3 complete — doctor dashboard.** Phase 4 check-in was shipped early so
-the QR poster is functional; Phase 4 integration/polish remains. Status:
-[`docs/prd-status.md`](../../docs/prd-status.md).
+The app runs against an in-browser mock by default. Set `NEXT_PUBLIC_USE_MOCKS=false`
+or add `?mock=0` to use the FastAPI service and the live `/ws/voice` transport. The
+frame sequence is in [`docs/voice-ws-contract.md`](../../docs/voice-ws-contract.md).
 
 ## Run it
 
@@ -40,7 +37,7 @@ exact frame sequence is in
 ## Try the voice loop (live backend)
 
 1. Start Person 1's FastAPI service with STT + TTS models loaded.
-2. Open `/` with `?mock=0` (and `?debug=1` to see TTFA).
+2. Open `/patient` with `?mock=0` (and `?debug=1` to see TTFA).
 3. Tap **Ask** to connect and hear the greeting.
 4. Tap **Ask** again → speak → tap again to send. The orb shows a live mic halo while
    recording, then `Transcribing…`, `Thinking…`, and the streamed reply.
@@ -65,7 +62,7 @@ appears in the doctor queue on its next 5s poll.
 
 ## Try the demo (no backend)
 
-1. Open `/` and tap the **Ask** orb.
+1. Open `/patient` and tap the **Ask** orb.
 2. Choose **Try the demo patient — Rohit Sharma** (or create a new ID).
 3. Type `Dentist ke liye appointment chahiye` and send.
 4. Reply `Haan, book kar do` → a booking card appears with the slot and clinic.

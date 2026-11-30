@@ -80,3 +80,14 @@ apps/web/public/landing/saathi/
 *.sqlite
 *.sqlite3
 .ipynb_checkpoints/
+
+# --- Internal notes (never published) -------------------------------------
+# PRD reviews, the source spec, build plans and phase status notes. They stay
+# on the author's machine under .internal/ and are not part of the repository.
+.internal/
+PRD_REVIEW*.md
+SAATHI_PRD_TRD.txt
+docs/backend-status.md
+docs/person-*.md
+docs/prd-status.md
+docs/phase-4-*.md
