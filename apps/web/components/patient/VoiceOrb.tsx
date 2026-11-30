@@ -53,17 +53,36 @@ function PhaseIcon({ phase }: { phase: CallPhase }): React.JSX.Element {
 export interface VoiceOrbProps {
   phase: CallPhase;
   onActivate: () => void;
+  /** Live mic loudness (0–1) while recording; drives the breathing halo. */
+  level?: number;
 }
 
 /**
  * The 180px charcoal orb. Rings only animate while a call is live, and the
  * whole thing is a real button with an accessible label per state.
  */
-export function VoiceOrb({ phase, onActivate }: VoiceOrbProps): React.JSX.Element {
-  const live = phase === "connecting" || phase === "listening" || phase === "thinking" || phase === "speaking";
+export function VoiceOrb({ phase, onActivate, level = 0 }: VoiceOrbProps): React.JSX.Element {
+  const live =
+    phase === "connecting" ||
+    phase === "listening" ||
+    phase === "transcribing" ||
+    phase === "thinking" ||
+    phase === "speaking";
+  const micLevel = phase === "listening" ? Math.min(1, Math.max(0, level)) : 0;
 
   return (
     <div className="relative grid size-[180px] place-items-center">
+      {phase === "listening" ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-full border border-ink/25 transition-transform duration-100 ease-out motion-reduce:transition-none"
+          style={{
+            transform: `scale(${1 + micLevel * 0.16})`,
+            opacity: 0.45 + micLevel * 0.4,
+          }}
+        />
+      ) : null}
+
       {live ? (
         <span aria-hidden="true" className="pointer-events-none absolute inset-0">
           {[0, 1, 2].map((index) => (

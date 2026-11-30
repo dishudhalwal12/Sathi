@@ -8,7 +8,7 @@ hand-written service worker.
 The build is split into four phases — see
 [`docs/person-2-web-phases.md`](../../docs/person-2-web-phases.md).
 
-**Current phase: 1 — foundation + patient voice shell.**
+**Current phase: 2 — voice I/O + realtime transport.** (Phase 1 shipped the shell + mock.)
 
 ## Run it
 
@@ -25,9 +25,27 @@ npm run build
 npm run start
 ```
 
-Phase 1 runs against an in-browser mock backend, so no API or database is needed.
-`?mock=0` (or `NEXT_PUBLIC_USE_MOCKS=false`) switches to the real FastAPI service —
-the voice transport then shows a clear "Phase 2" error until it is wired.
+By default the app runs against an in-browser mock backend, so no API or database is
+needed. `?mock=0` (or `NEXT_PUBLIC_USE_MOCKS=false`) switches REST + the live
+`/ws/voice` transport on. The mock has no microphone: in mock mode the orb focuses the
+text box; voice I/O needs the live backend.
+
+Live mode expects Person 1's `/api/health`, the ticket endpoint and `/ws/voice`; the
+exact frame sequence is in
+[`docs/voice-ws-contract.md`](../../docs/voice-ws-contract.md). Microphones require
+`localhost` or HTTPS — a plain-http LAN/tunnel URL will be blocked by the browser.
+
+## Try the voice loop (live backend)
+
+1. Start Person 1's FastAPI service with STT + TTS models loaded.
+2. Open `/` with `?mock=0` (and `?debug=1` to see TTFA).
+3. Tap **Ask** to connect and hear the greeting.
+4. Tap **Ask** again → speak → tap again to send. The orb shows a live mic halo while
+   recording, then `Transcribing…`, `Thinking…`, and the streamed reply.
+5. Tap **Ask** while Saathi is speaking to barge in; the client sends `interrupt` and
+   drops in-flight audio.
+6. Kill the backend mid-call: the header shows **Reconnecting** and recovers within ~5 s
+   with `resume=1` (the transcript is kept).
 
 ## Try the demo (no backend)
 
@@ -45,7 +63,7 @@ the REST/WS contract in `lib/types.ts`. It is not shipped to a real backend path
 
 | Route | Status | Purpose |
 | --- | --- | --- |
-| `/` | Phase 1 | Patient voice reception: orb, auth, transcript, booking card, text fallback |
+| `/` | Phase 2 | Patient voice reception: orb, push-to-talk, auth, transcript, booking card, text fallback |
 | `/doctor` | Phase 3 | Doctor dashboard (demo login, live queue, appointments, patients, QR, settings) |
 | `/checkin/[doctorId]` | Phase 4 | Walk-in QR check-in and live token ticket |
 | `/offline` | done | Service-worker offline fallback |
@@ -58,17 +76,22 @@ app/page.tsx                  patient route (state only, no fetch logic)
 components/patient/*          header, orb, auth modal, transcript, text bar, emergency
 components/shared/BookingCard.tsx
 components/ui/*               design-system primitives
-hooks/useVoiceCall.ts         transport lifecycle → turns / streaming / booking state
-lib/voice/types.ts            VoiceTransport seam (mock now, WebSocket in Phase 2)
+hooks/useVoiceCall.ts         call lifecycle → mic, audio, turns, latency, reconnect state
+hooks/useVoiceHealth.ts       /api/health STT/TTS readiness → degraded UI
+lib/voice/types.ts            VoiceTransport seam + audio chunk/connection types
 lib/voice/mock.ts             scripted receptionist transport
+lib/voice/websocket.ts        live /ws/voice: ticket, frames, interrupt, reconnect
+lib/audio/player.ts           gapless AudioContext queue (PCM + WAV), mute, barge-in
 lib/data.ts                   mock ↔ real switch used by every component
 lib/api.ts                    typed REST client, derived API/WS URLs
 lib/mock/                     seeded clinic, patients, receptionist state machine
 lib/types.ts                  domain + WS protocol contract (shared with Person 1)
 ```
 
-`useVoiceCall` only knows the `VoiceTransport` interface. Phase 2 adds
-`lib/voice/websocket.ts` and switches the factory; no UI component changes.
+`useVoiceCall` only knows the `VoiceTransport` interface, so the mock and the live
+socket share every UI state. Microphone capture uses the existing `MediaRecorder`
+(WebM/Opus); playback is one `AudioContext` with gapless sentence scheduling. Latency
+(`utterance end → first audio byte`) is measured client-side and shown with `?debug=1`.
 
 ## Design system
 
@@ -99,7 +122,9 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 
 `NEXT_PUBLIC_WS_URL` is optional: when omitted the WebSocket origin is derived from
 the API URL (and `https` becomes `wss`), so tunneled links do not call the judge's
-localhost.
+localhost. Use `?debug=1` for TTFA, connection and mic diagnostics. The ticket endpoint
+is `POST /api/patients/{id}/voice-ticket`; 404/405/501 falls back to the legacy
+`?patient_id=&city=` socket URL so partially built backends still connect.
 
 ## Checks
 

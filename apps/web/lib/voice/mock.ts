@@ -40,8 +40,10 @@ export class MockVoiceTransport implements VoiceTransport {
 
   async connect(): Promise<void> {
     if (this.closed) return;
+    this.handlers.onConnection?.("connecting");
     const run = ++this.runId;
     const greeting = this.receptionist.greeting();
+    this.handlers.onConnection?.("open");
     this.handlers.onStatus("speaking");
     await this.stream(greeting.text, greeting.lang, run);
     await wait(700);
@@ -73,6 +75,7 @@ export class MockVoiceTransport implements VoiceTransport {
   close(): void {
     this.closed = true;
     this.runId += 1;
+    this.handlers.onConnection?.("closed");
   }
 
   private async play(reply: ReceptionistReply, run: number): Promise<void> {

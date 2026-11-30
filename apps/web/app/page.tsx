@@ -15,9 +15,9 @@ import { Pill } from "@/components/ui/Pill";
 import { useMuted } from "@/hooks/useMuted";
 import { usePatientSession } from "@/hooks/usePatientSession";
 import { useVoiceCall, type CallPhase } from "@/hooks/useVoiceCall";
+import { useVoiceHealth } from "@/hooks/useVoiceHealth";
+import { isMockMode } from "@/lib/mode";
 import type { Patient } from "@/lib/types";
-
-const IDLE_STATUS = "Tap to speak · बोलने के लिए दबाइए";
 
 const SUGGESTIONS = [
   "Dentist ke liye appointment chahiye",
@@ -25,16 +25,17 @@ const SUGGESTIONS = [
   "Doctor ki fee kitni hai?",
 ] as const;
 
-function statusText(phase: CallPhase, error: string | null): string {
+function statusText(phase: CallPhase, error: string | null, reconnecting: boolean): string {
+  if (reconnecting) return "Reconnecting… your transcript is safe.";
   switch (phase) {
     case "idle":
-      return IDLE_STATUS;
+      return "Tap Ask to speak · बोलने के लिए दबाइए";
     case "connecting":
       return "Connecting you to Saathi…";
     case "listening":
-      return "Listening…";
+      return "Listening… tap to stop";
     case "transcribing":
-      return "Transcribing…";
+      return "Transcribing your voice…";
     case "thinking":
       return "Saathi is thinking…";
     case "speaking":
@@ -48,14 +49,22 @@ function statusText(phase: CallPhase, error: string | null): string {
 
 export default function PatientVoicePage(): React.JSX.Element {
   const { patient, hydrated, setPatient, signOut } = usePatientSession();
-  const call = useVoiceCall(patient);
   const { muted, toggleMuted } = useMuted();
+  const call = useVoiceCall(patient, { muted });
+  const voice = useVoiceHealth();
 
+  const [mockMode, setMockMode] = useState(process.env.NEXT_PUBLIC_USE_MOCKS !== "false");
+  const [debugMode, setDebugMode] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [composer, setComposer] = useState("");
   const pendingTextRef = useRef<string | null>(null);
   const emergencyRef = useRef<HTMLDivElement>(null);
   const bookingRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setMockMode(isMockMode());
+    setDebugMode(new URLSearchParams(window.location.search).has("debug"));
+  }, []);
 
   // Keep the two critical results in view even when the transcript is long.
   useEffect(() => {
@@ -75,6 +84,10 @@ export default function PatientVoicePage(): React.JSX.Element {
       block: "nearest",
     });
   }, [call.booking]);
+
+  const focusComposer = useCallback((): void => {
+    document.getElementById("patient-message")?.focus();
+  }, []);
 
   const openAccount = useCallback((): void => {
     setAuthOpen(true);
@@ -128,24 +141,56 @@ export default function PatientVoicePage(): React.JSX.Element {
     pendingTextRef.current = null;
   }, [call, signOut]);
 
+  const voiceInputBlocked = !mockMode && voice.sttReady === false;
+
   const handleOrb = useCallback((): void => {
     if (!hydrated) return;
     if (!patient) {
       setAuthOpen(true);
       return;
     }
-    if (call.isActive) {
-      call.interrupt();
+
+    if (call.phase === "listening") {
+      void call.stopListening();
       return;
     }
+    if (call.connection === "connecting") return;
+
+    if (call.reconnecting || voiceInputBlocked) {
+      focusComposer();
+      return;
+    }
+
+    if (mockMode) {
+      if (call.connected) {
+        focusComposer();
+        return;
+      }
+      if (call.phase === "ended" || call.phase === "error") call.reset();
+      void call.start(patient);
+      return;
+    }
+
+    if (!call.micSupported) {
+      focusComposer();
+      return;
+    }
+
     if (call.connected) {
-      // Phase 1 has no live microphone yet; focus the always-available text path.
-      document.getElementById("patient-message")?.focus();
+      void call.startListening();
       return;
     }
+
     if (call.phase === "ended" || call.phase === "error") call.reset();
     void call.start(patient);
-  }, [call, hydrated, patient]);
+  }, [
+    call,
+    focusComposer,
+    hydrated,
+    mockMode,
+    patient,
+    voiceInputBlocked,
+  ]);
 
   const handleSend = useCallback(
     (text: string): void => {
@@ -166,10 +211,27 @@ export default function PatientVoicePage(): React.JSX.Element {
     !call.isActive && call.phase !== "error" && call.turns.length === 0 && !call.booking;
   const showSuggestions = idleWithHistory && !call.emergency;
 
+  const readyCopy =
+    call.phase === "idle" && call.connected
+      ? mockMode
+        ? "Saathi is ready. Type below to continue."
+        : call.turns.length > 0
+          ? "Saathi is ready. Tap Ask to speak, or type below."
+          : null
+      : null;
+
+  const status = voiceInputBlocked && call.phase === "idle"
+    ? "Voice input is unavailable — type below."
+    : call.micState === "requesting"
+      ? "Opening your microphone…"
+      : (readyCopy ?? statusText(call.phase, call.error, call.reconnecting));
+
   const helper =
     call.phase === "idle" && call.turns.length === 0
       ? patient
-        ? "Ask about a doctor, today's queue, or a new appointment. Saathi speaks Hindi, English and Hinglish."
+        ? mockMode
+          ? "Ask about a doctor, today's queue, or a new appointment. Saathi speaks Hindi, English and Hinglish."
+          : "Tap Ask and speak naturally, or type below. Saathi answers in Hindi, English or Hinglish."
         : "Tap Ask to speak, or type below. You'll only be asked for your name and mobile once."
       : call.phase === "ended"
         ? "Start again anytime — your SAATHI ID keeps your visits together."
@@ -193,7 +255,21 @@ export default function PatientVoicePage(): React.JSX.Element {
           <Card className="overflow-hidden">
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
               <span className="micro-text text-ink-muted">Voice reception</span>
-              {call.connected ? (
+
+              {call.reconnecting ? (
+                <div className="flex items-center gap-2.5">
+                  <Pill tone="wait" dot pulse>
+                    Reconnecting
+                  </Pill>
+                  <button
+                    type="button"
+                    onClick={call.endCall}
+                    className="rounded-lg px-1.5 py-1 text-[11px] font-medium text-ink-muted transition-colors hover:bg-surface hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+                  >
+                    End call
+                  </button>
+                </div>
+              ) : call.connected ? (
                 <div className="flex items-center gap-2.5">
                   <Pill tone="live" dot pulse>
                     {call.isActive ? "Live call" : "Connected"}
@@ -206,6 +282,10 @@ export default function PatientVoicePage(): React.JSX.Element {
                     End call
                   </button>
                 </div>
+              ) : call.connection === "connecting" ? (
+                <Pill tone="wait" dot pulse>
+                  Connecting
+                </Pill>
               ) : (
                 <span className="micro-text inline-flex items-center gap-1.5 text-ink-muted">
                   <Lock className="size-3" strokeWidth={1.6} aria-hidden="true" />
@@ -220,7 +300,7 @@ export default function PatientVoicePage(): React.JSX.Element {
                   <p className="micro-text mb-5 text-ink-muted">Hindi · English · Hinglish</p>
                 ) : null}
 
-                <VoiceOrb phase={call.phase} onActivate={handleOrb} />
+                <VoiceOrb phase={call.phase} onActivate={handleOrb} level={call.micLevel} />
 
                 <p
                   id="call-status"
@@ -229,13 +309,29 @@ export default function PatientVoicePage(): React.JSX.Element {
                   className={
                     call.phase === "error"
                       ? "mt-5 min-h-[20px] max-w-[420px] text-[13px] leading-relaxed text-alert"
-                      : "mt-5 min-h-[20px] text-[13px] leading-relaxed text-ink-secondary"
+                      : "mt-5 min-h-[20px] max-w-[440px] text-[13px] leading-relaxed text-ink-secondary"
                   }
                 >
-                  {call.phase === "idle" && call.connected && call.turns.length > 0
-                    ? "Saathi is ready. Type below to continue."
-                    : statusText(call.phase, call.error)}
+                  {status}
                 </p>
+
+                {!mockMode && voice.ttsReady === false ? (
+                  <p className="mt-1 max-w-[440px] text-[11px] leading-relaxed text-ink-muted">
+                    Voice replies are unavailable — Saathi will answer in text.
+                  </p>
+                ) : null}
+
+                {!mockMode && voice.checked && !call.micSupported ? (
+                  <p className="mt-1 max-w-[440px] text-[11px] leading-relaxed text-ink-muted">
+                    This browser can&apos;t record audio — type your question below.
+                  </p>
+                ) : null}
+
+                {call.micError && !call.isActive ? (
+                  <p role="alert" className="mt-1.5 max-w-[440px] text-[11px] leading-relaxed text-alert">
+                    {call.micError}
+                  </p>
+                ) : null}
 
                 {muted && call.isActive ? (
                   <p className="mt-1 text-[11px] text-ink-muted">
@@ -281,12 +377,15 @@ export default function PatientVoicePage(): React.JSX.Element {
               </div>
             </div>
 
-            <TextInputBar
-              value={composer}
-              onChange={setComposer}
-              onSubmit={handleSend}
-            />
+            <TextInputBar value={composer} onChange={setComposer} onSubmit={handleSend} />
           </Card>
+
+          {debugMode ? (
+            <p className="mt-2 px-1 font-mono text-[10px] uppercase tracking-[0.06em] text-ink-muted">
+              TTFA {call.lastLatencyMs === null ? "—" : `${call.lastLatencyMs}ms`} ·{" "}
+              {call.connection} · mic {call.micState} · {call.micDurationMs}ms
+            </p>
+          ) : null}
 
           <p className="mt-3 px-1 text-center text-[11px] leading-relaxed text-ink-muted sm:text-left">
             Saathi never diagnoses or prescribes medicines. In an emergency, call 108 or 112.

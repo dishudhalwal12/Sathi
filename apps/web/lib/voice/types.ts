@@ -1,5 +1,19 @@
 import type { BookingConfirmation, Language, Patient, VoiceStatus } from "@/lib/types";
 
+export type VoiceConnectionState = "connecting" | "open" | "reconnecting" | "closed";
+
+export interface VoiceAudioChunk {
+  data: ArrayBuffer;
+  /** `audio/pcm` is raw little-endian 16-bit mono unless channels say otherwise. */
+  mime: string;
+  turnId: string;
+  seq: number;
+  final: boolean;
+  textRef?: string;
+  sampleRate?: number;
+  channels?: number;
+}
+
 export interface VoiceTransportHandlers {
   onStatus: (status: VoiceStatus) => void;
   onUserTranscript: (text: string, lang: Language) => void;
@@ -9,6 +23,10 @@ export interface VoiceTransportHandlers {
   onBookingConfirmed: (booking: BookingConfirmation) => void;
   onEmergency: (text: string, dial: string) => void;
   onError: (message: string) => void;
+  /** One decoded/encoded audio chunk; play it or drop it, never reorder. */
+  onAudioChunk?: (chunk: VoiceAudioChunk) => void;
+  onAudioEnd?: (turnId: string) => void;
+  onConnection?: (state: VoiceConnectionState) => void;
 }
 
 export interface VoiceTransportOptions {
@@ -17,9 +35,9 @@ export interface VoiceTransportOptions {
 }
 
 /**
- * The single seam between the UI and the voice pipeline. Phase 1 ships
- * `MockVoiceTransport`; Phase 2 adds a WebSocket implementation with the exact
- * same contract (see `ServerVoiceFrame`), so `useVoiceCall` never changes.
+ * The single seam between the UI and the voice pipeline: the deterministic mock
+ * for zero-backend demos, and the live WebSocket transport for Person 1's
+ * FastAPI pipeline.
  */
 export interface VoiceTransport {
   readonly kind: "mock" | "websocket";

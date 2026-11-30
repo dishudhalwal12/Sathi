@@ -18,6 +18,7 @@ import type {
   CheckinTicket,
   Doctor,
   DoctorDashboard,
+  HealthResponse,
   LoginInput,
   OnboardDoctorInput,
   Patient,
@@ -74,9 +75,14 @@ export function getWsBase(): string {
   return trimBase(getApiBase()).replace(/^http/i, "ws");
 }
 
-export function voiceSocketUrl(patientId: string, city?: string | null): string {
+export function voiceSocketUrl(
+  patientId: string,
+  city?: string | null,
+  ticket?: string | null,
+): string {
   const params = new URLSearchParams({ patient_id: patientId });
   if (city?.trim()) params.set("city", city.trim());
+  if (ticket?.trim()) params.set("ticket", ticket.trim());
   return `${getWsBase()}/ws/voice?${params.toString()}`;
 }
 
@@ -177,6 +183,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     clearTimeout(timer);
     externalSignal?.removeEventListener("abort", onExternalAbort);
   }
+}
+
+export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  return request<HealthResponse>("/api/health", { signal, timeoutMs: 6_000 });
 }
 
 /* -------------------------------------------------------------------------- */

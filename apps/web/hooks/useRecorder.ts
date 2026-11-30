@@ -237,6 +237,7 @@ export function useRecorder(): UseRecorderResult {
     chunksRef.current = [];
     releaseResources();
     setDurationMs(0);
+    setError(null);
     setState("idle");
     const resolve = resolveStopRef.current;
     resolveStopRef.current = null;

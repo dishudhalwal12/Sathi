@@ -5,8 +5,8 @@
 walk-in QR check-in (`/checkin/[doctorId]`).
 **Source of truth:** `SAATHI_PRD_TRD.txt` §1, §2, §5 + the accepted review changes in
 `PRD_REVIEW_v2.md` / `PRD_REVIEW_v3.md`.
-**Branch:** `feat/web-clinic-phase1` (one branch; one commit per phase, merged after the
-phase exit criteria below pass).
+**Branch:** `feat/web-clinic-phase2` (stacked on `feat/web-clinic-phase1`; one commit
+per phase, merged after the phase exit criteria below pass).
 
 The build is split into four phases. Every phase leaves `main` buildable and every phase
 has a demo path, so a slipped phase degrades scope instead of breaking the app.
@@ -21,7 +21,7 @@ The UI never invents a response shape. Everything the app renders comes from
 | Area | Person 2 sends | Person 1 returns |
 | --- | --- | --- |
 | Patient signup/login | `{ full_name, phone }` / `{ full_name, phone, user_code }` | `Patient` + recent bookings |
-| Voice call | `WS /ws/voice?patient_id=&city=` (signed ticket from Phase 2) | status, transcripts, `assistant_message`, `audio_chunk`, `booking_confirmed`, `emergency`, `error` |
+| Voice call | ticket + `WS /ws/voice` (see [`voice-ws-contract.md`](voice-ws-contract.md)) | status, transcripts, `assistant_message`, `audio_chunk` + binary, `audio_end`, `booking_confirmed`, `emergency`, `error` |
 | Doctor dashboard | demo-login / dashboard / queue-next / availability | `DoctorDashboard` |
 | Walk-in | `POST /api/checkin/{doctor_id}` | `CheckinTicket` |
 
@@ -75,26 +75,35 @@ barge-in, reconnect/degraded-voice states.
 **Goal:** replace the mock transport with the real call loop.
 
 Deliverables:
-- `lib/voice/websocket.ts` implementing the Phase 1 `VoiceTransport` interface:
-  connect with the session ticket, status frames, `assistant_delta`, `audio_chunk` queue,
-  `audio_end`, `interrupt`.
-- `hooks/useRecorder` upgraded to 16 kHz PCM/WebM with VU level, push-to-talk and
-  echo cancellation; permission-denied path keeps the text box usable.
-- Audio playback queue on `AudioContext` (gapless, PCM 16-bit 24 kHz), mute respected,
-  barge-in clears all `seq` > current and sends `{type:"interrupt"}`.
-- Reconnect with backoff; `tts_ready=false` → orb shows "Voice unavailable — type instead".
-- Latency instrumentation: log `audio_end → first_audio_byte` and show it behind `?debug=1`.
+- [x] `lib/voice/websocket.ts` implementing the `VoiceTransport` interface: ticket →
+      socket, JSON + binary frame pairing, `interrupt`, outbox during connect/reconnect,
+      and five fast reconnect attempts (~5 s) with `resume=1`.
+- [x] Push-to-talk on top of the existing `MediaRecorder` (WebM/Opus, 64 kbps, VU level,
+      echo cancellation, permission-denied path); mic errors are shown inline and the
+      text box stays authoritative.
+- [x] `lib/audio/player.ts`: one `AudioContext`, gapless scheduling for raw PCM 16-bit
+      24 kHz, `decodeAudioData` for WAV, mute that drops queued audio, and barge-in clear.
+- [x] Reconnect UI (header pill + status) and graceful `stt_ready` / `tts_ready`
+      degradation from `/api/health`; `tts=false` keeps voice input and answers in text.
+- [x] Latency instrumentation: utterance end → first audio byte, shown behind `?debug=1`.
+- [x] Live-mode wiring is behind `?mock=0` / `NEXT_PUBLIC_USE_MOCKS=false`; the zero-key
+      mock demo still works unchanged.
 
 Exit criteria:
-- Hindi and English utterances complete a booking end to end against Person 1's stack.
-- Typing while speaking interrupts cleanly; muting suppresses audio but not text.
-- WS drop mid-call recovers within 5s without losing the transcript.
+- [x] Verified against a fake `/ws/voice` + fake microphone in Playwright: record → binary
+      utterance → transcript → streamed text → audio chunks → barge-in interrupt →
+      reconnect without losing the transcript.
+- [x] STT/TTS readiness gates and denied-microphone path render without a broken orb.
+- [ ] **Remaining (Person 1):** real Hindi/English end-to-end against `/ws/voice`.
+      Contract and exact frame sequence are in [`voice-ws-contract.md`](voice-ws-contract.md).
 
 Cut list: WS slips → keep text path; audio queue slips → single-clip playback.
 
 ---
 
 ## 3. Phase 3 — Doctor Dashboard
+
+**Current phase.**
 
 **Goal:** the Wispr-style clinic workspace, fed by real (or mock) dashboard data.
 

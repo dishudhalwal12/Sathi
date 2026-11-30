@@ -277,6 +277,23 @@ export interface VoiceSessionTicket {
 }
 
 /* -------------------------------------------------------------------------- */
+/*  Health                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/** Tolerant shape: Person 1 may expose flat readiness flags or the nested pair. */
+export interface HealthResponse {
+  status?: string;
+  stt_model?: string | null;
+  tts_engine?: string | null;
+  llm_configured?: boolean;
+  models_ready?: { stt?: boolean; tts?: boolean };
+  stt_ready?: boolean;
+  tts_ready?: boolean;
+  workers?: number;
+  [key: string]: unknown;
+}
+
+/* -------------------------------------------------------------------------- */
 /*  Errors                                                                    */
 /* -------------------------------------------------------------------------- */
 
