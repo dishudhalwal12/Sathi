@@ -121,6 +121,12 @@ _SARVAM_VOICES: tuple[VoiceInfo, ...] = (
 #: Microsoft Edge neural voices, all available without an API key.
 _EDGE_VOICES: tuple[VoiceInfo, ...] = (
     VoiceInfo(
+        id="en-IN-NeerjaExpressiveNeural",
+        name="Neerja Expressive — Indian English",
+        lang="en-IN",
+        gender="female",
+    ),
+    VoiceInfo(
         id="en-IN-NeerjaNeural",
         name="Neerja — Indian English",
         lang="en-IN",

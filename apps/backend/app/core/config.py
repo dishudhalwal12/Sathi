@@ -163,7 +163,7 @@ class Settings(BaseSettings):
 
     # Microsoft Edge neural voices: a no-key, much more natural fallback than
     # the bundled Kokoro voice for Indian English and Hindi.
-    edge_voice: str = "en-IN-NeerjaNeural"
+    edge_voice: str = "en-IN-NeerjaExpressiveNeural"
     edge_rate: str = "+0%"
     tts_default_speed: float = Field(default=1.0, ge=0.5, le=2.0)
     tts_min_speed: float = Field(default=0.5, gt=0.0, le=1.0)
