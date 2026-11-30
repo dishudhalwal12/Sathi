@@ -1,0 +1,16 @@
+# ---------------------------------------------------------------------------
+# Saathi backend — OPTIONAL expressive TTS stack (Veena)
+#
+# Only needed when TTS_ENGINE=veena. Targets Apple Silicon MPS (fp16) or a GPU
+# host; skip `bitsandbytes` on macOS (MPS + fp16 is used instead).
+#
+#   source scripts/dev-env.sh
+#   uv pip install -r apps/backend/requirements-veena.txt
+#   ./scripts/models.sh --veena
+# ---------------------------------------------------------------------------
+torch>=2.5.0
+transformers>=4.46.0
+accelerate>=1.1.0
+snac>=1.2.1
+scipy>=1.14.0
+huggingface-hub>=0.26.0

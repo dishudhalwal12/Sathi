@@ -1,0 +1,6 @@
+# Tooling configuration for the Saathi backend.
+# Runtime dependencies live in requirements.txt; this file only configures tools.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"
