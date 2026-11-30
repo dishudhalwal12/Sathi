@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { useRecorder } from "@/hooks/useRecorder";
+import { useContinuousMic, type MicMode } from "@/hooks/useContinuousMic";
 import { VoiceAudioPlayer } from "@/lib/audio/player";
 import type { BookingConfirmation, Language, Patient, VoiceStatus } from "@/lib/types";
 import { ephemeralId } from "@/lib/utils";
@@ -10,6 +10,7 @@ import { createVoiceTransport, type VoiceTransport } from "@/lib/voice";
 import type { VoiceConnectionState } from "@/lib/voice/types";
 
 export type CallPhase = VoiceStatus | "connecting" | "ended" | "error";
+export type MicState = "idle" | "requesting" | "recording" | "processing" | "error";
 
 export interface CallTurn {
   id: string;
@@ -73,11 +74,13 @@ export interface UseVoiceCallOptions {
 
 export interface UseVoiceCallResult extends VoiceCallState {
   isActive: boolean;
-  micState: ReturnType<typeof useRecorder>["state"];
+  micState: MicState;
   micLevel: number;
   micDurationMs: number;
   micError: string | null;
   micSupported: boolean;
+  /** True while the local endpointer is capturing a user utterance. */
+  capturing: boolean;
   start: (patient?: Patient | null) => Promise<boolean>;
   sendText: (text: string, target?: Patient | null) => Promise<void>;
   startListening: () => Promise<void>;
@@ -90,19 +93,19 @@ export interface UseVoiceCallResult extends VoiceCallState {
 }
 
 /**
- * Owns one call: transport lifecycle, microphone push-to-talk, gapless audio
- * playback, transcript turns, booking/emergency results and latency telemetry.
- * Works identically against the mock and the live WebSocket transport.
+ * Owns one call: transport lifecycle, continuous microphone + endpointer,
+ * gapless audio playback, transcript turns, booking/emergency results and
+ * latency telemetry. Works identically against the mock and live transport.
+ *
+ * The microphone is opened once for the call and never needs another tap: VAD
+ * starts a turn, 650 ms of silence commits it, and the mic is re-armed as soon
+ * as Saathi stops speaking. Speaking over the reply cancels the old turn.
  */
 export function useVoiceCall(
   patient: Patient | null,
   options: UseVoiceCallOptions = {},
 ): UseVoiceCallResult {
   const [state, setState] = useState<VoiceCallState>(INITIAL);
-  const recorder = useRecorder();
-  const recorderRef = useRef(recorder);
-  recorderRef.current = recorder;
-
   const transportRef = useRef<VoiceTransport | null>(null);
   const patientRef = useRef<Patient | null>(patient);
   const mountedRef = useRef(true);
@@ -113,6 +116,9 @@ export function useVoiceCall(
   const turnStartedAtRef = useRef<number | null>(null);
   const latencyMeasuredRef = useRef(false);
   const transcribeTimerRef = useRef<number | null>(null);
+  const pendingIdleRef = useRef(false);
+  const sampleRateRef = useRef(16_000);
+  const capturingRef = useRef(false);
 
   useEffect(() => {
     stateRef.current = state;
@@ -153,35 +159,98 @@ export function useVoiceCall(
     [],
   );
 
-  useEffect(() => {
-    patientRef.current = patient;
-    if (!patient) {
-      transportRef.current?.close();
-      transportRef.current = null;
-      playerRef.current?.close();
-      playerRef.current = null;
-      recorderRef.current.cancel();
-      clearTranscribeTimer();
-      setState(INITIAL);
+  const onUtteranceStart = useCallback((): void => {
+    const transport = transportRef.current;
+    if (!transport) return;
+
+    pendingIdleRef.current = false;
+    clearTranscribeTimer();
+    capturingRef.current = true;
+
+    const phase = stateRef.current.phase;
+    if (
+      phase === "speaking" ||
+      phase === "thinking" ||
+      phase === "transcribing"
+    ) {
+      playerRef.current?.clear();
+      transport.interrupt();
     }
-  }, [patient, clearTranscribeTimer]);
+
+    turnStartedAtRef.current = performance.now();
+    latencyMeasuredRef.current = false;
+    setState((previous) => ({
+      ...previous,
+      phase: "listening",
+      streaming: null,
+      error: null,
+    }));
+    transport.startUtterance(sampleRateRef.current);
+  }, [clearTranscribeTimer]);
+
+  const onUtteranceEnd = useCallback(
+    (_reason: "silence" | "manual" | "max"): void => {
+      capturingRef.current = false;
+      const transport = transportRef.current;
+      if (!transport) return;
+
+      turnStartedAtRef.current = performance.now();
+      latencyMeasuredRef.current = false;
+      setState((previous) => ({
+        ...previous,
+        phase: "transcribing",
+        streaming: null,
+        error: null,
+      }));
+      transport.commitUtterance();
+
+      clearTranscribeTimer();
+      transcribeTimerRef.current = window.setTimeout(() => {
+        transcribeTimerRef.current = null;
+        if (!mountedRef.current) return;
+        setState((previous) =>
+          previous.phase === "transcribing"
+            ? {
+                ...previous,
+                phase: "error",
+                error:
+                  "Saathi could not transcribe that. Check the backend's STT model, or type your question instead.",
+              }
+            : previous,
+        );
+      }, STT_TIMEOUT_MS);
+    },
+    [clearTranscribeTimer],
+  );
+
+  const onFrame = useCallback((pcm: ArrayBuffer): void => {
+    transportRef.current?.sendAudioFrame(pcm);
+  }, []);
+
+  const onMicError = useCallback((message: string): void => {
+    if (process.env.NODE_ENV !== "production") {
+      console.warn("[saathi] microphone", message);
+    }
+  }, []);
+
+  const mic = useContinuousMic({
+    onUtteranceStart,
+    onUtteranceEnd,
+    onFrame,
+    onError: onMicError,
+  });
+  const micRef = useRef(mic);
+  micRef.current = mic;
 
   useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      transportRef.current?.close();
-      transportRef.current = null;
-      playerRef.current?.close();
-      playerRef.current = null;
-      if (transcribeTimerRef.current !== null) {
-        window.clearTimeout(transcribeTimerRef.current);
-      }
-    };
-  }, []);
+    sampleRateRef.current = mic.sampleRate;
+  }, [mic.sampleRate]);
 
   const interrupt = useCallback((): void => {
     clearTranscribeTimer();
+    pendingIdleRef.current = false;
+    capturingRef.current = false;
+    micRef.current.cancel();
     playerRef.current?.clear();
     transportRef.current?.interrupt();
     setState((previous) => ({
@@ -205,6 +274,7 @@ export function useVoiceCall(
       if (transportRef.current || startingRef.current) return true;
       startingRef.current = true;
 
+      pendingIdleRef.current = false;
       turnStartedAtRef.current = performance.now();
       latencyMeasuredRef.current = false;
 
@@ -224,6 +294,7 @@ export function useVoiceCall(
         .resume()
         .catch(() => undefined);
 
+      let micStarted = false;
       try {
         const transport = createVoiceTransport(
           { patient: activePatient, city: activePatient.last_city },
@@ -231,6 +302,30 @@ export function useVoiceCall(
             onStatus: (status: VoiceStatus) => {
               if (!mountedRef.current) return;
               if (status !== "transcribing") clearTranscribeTimer();
+              if (status === "speaking") pendingIdleRef.current = false;
+
+              if (status === "idle") {
+                const player = playerRef.current;
+                if (player?.isPlaying()) {
+                  pendingIdleRef.current = true;
+                  setState((previous) =>
+                    previous.phase === "speaking"
+                      ? previous
+                      : { ...previous, phase: "idle", streaming: null },
+                  );
+                  void player.whenDrained().then(() => {
+                    if (!mountedRef.current || !pendingIdleRef.current) return;
+                    pendingIdleRef.current = false;
+                    setState((previous) => ({
+                      ...previous,
+                      phase: "idle",
+                      streaming: null,
+                    }));
+                  });
+                  return;
+                }
+              }
+
               setState((previous) => ({
                 ...previous,
                 phase: status,
@@ -283,13 +378,19 @@ export function useVoiceCall(
               setState((previous) => ({
                 ...previous,
                 connection,
-                connected: connection === "open" ? true : connection === "closed" ? false : previous.connected,
+                connected:
+                  connection === "open"
+                    ? true
+                    : connection === "closed"
+                      ? false
+                      : previous.connected,
                 reconnecting: connection === "reconnecting",
               }));
             },
             onError: (message) => {
               if (!mountedRef.current) return;
               clearTranscribeTimer();
+              pendingIdleRef.current = false;
               setState((previous) => ({
                 ...previous,
                 phase: "error",
@@ -303,6 +404,14 @@ export function useVoiceCall(
         );
 
         transportRef.current = transport;
+
+        // Permission and the audio graph are opened before the socket handshake
+        // so the first turn needs no extra click and no autoplay surprise.
+        if (transport.kind === "websocket") {
+          micStarted = await mic.start();
+          sampleRateRef.current = mic.sampleRate;
+        }
+
         await transport.connect();
         clearTranscribeTimer();
         if (mountedRef.current) {
@@ -317,6 +426,7 @@ export function useVoiceCall(
       } catch (error) {
         transportRef.current?.close();
         transportRef.current = null;
+        if (micStarted) mic.stop();
         if (!mountedRef.current) return false;
         setState((previous) => ({
           ...previous,
@@ -334,17 +444,49 @@ export function useVoiceCall(
         startingRef.current = false;
       }
     },
-    [appendTurn, clearTranscribeTimer, getPlayer],
+    [appendTurn, clearTranscribeTimer, getPlayer, mic],
   );
+
+  useEffect(() => {
+    patientRef.current = patient;
+    if (!patient) {
+      transportRef.current?.close();
+      transportRef.current = null;
+      playerRef.current?.close();
+      playerRef.current = null;
+      micRef.current.stop();
+      clearTranscribeTimer();
+      pendingIdleRef.current = false;
+      capturingRef.current = false;
+      setState(INITIAL);
+    }
+  }, [patient, clearTranscribeTimer]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      transportRef.current?.close();
+      transportRef.current = null;
+      playerRef.current?.close();
+      playerRef.current = null;
+      micRef.current.stop();
+      if (transcribeTimerRef.current !== null) {
+        window.clearTimeout(transcribeTimerRef.current);
+      }
+    };
+  }, []);
 
   const sendText = useCallback(
     async (text: string, target?: Patient | null): Promise<void> => {
       const trimmed = text.trim();
       if (!trimmed) return;
 
-      if (recorder.state === "recording" || recorder.state === "requesting") {
-        recorder.cancel();
+      if (micRef.current.isCapturing()) {
+        micRef.current.cancel();
+        transportRef.current?.cancelUtterance();
       }
+      capturingRef.current = false;
 
       if (
         stateRef.current.phase === "speaking" ||
@@ -365,19 +507,23 @@ export function useVoiceCall(
         if (!started) return;
       }
 
+      pendingIdleRef.current = false;
       turnStartedAtRef.current = performance.now();
       latencyMeasuredRef.current = false;
       clearTranscribeTimer();
-      setState((previous) => ({ ...previous, streaming: null, error: null }));
+      setState((previous) => ({
+        ...previous,
+        phase: "thinking",
+        streaming: null,
+        error: null,
+      }));
       transportRef.current?.sendText(trimmed);
     },
-    [clearTranscribeTimer, interrupt, recorder, start],
+    [clearTranscribeTimer, interrupt, start],
   );
 
   const startListening = useCallback(async (): Promise<void> => {
     if (!patientRef.current) return;
-    if (recorder.state === "recording" || recorder.state === "requesting") return;
-
     if (!transportRef.current) {
       const started = await start();
       if (!started) return;
@@ -397,7 +543,7 @@ export function useVoiceCall(
       /* playback may be unsupported; recording still works */
     }
 
-    const startedRecording = await recorder.start();
+    const startedRecording = await mic.start();
     if (!mountedRef.current) return;
     if (!startedRecording) {
       setState((previous) => ({
@@ -407,68 +553,42 @@ export function useVoiceCall(
       return;
     }
 
+    mic.setMode("listen");
     setState((previous) => ({
       ...previous,
       phase: "listening",
       streaming: null,
       error: null,
     }));
-  }, [getPlayer, interrupt, recorder, start]);
+  }, [getPlayer, interrupt, mic, start]);
 
   const stopListening = useCallback(async (): Promise<void> => {
-    if (recorder.state !== "recording") return;
-
-    const blob = await recorder.stop();
-    if (!mountedRef.current) return;
-    if (!blob) {
-      setState((previous) => ({ ...previous, phase: previous.connected ? "idle" : previous.phase }));
-      return;
-    }
-
-    const transport = transportRef.current;
-    if (!transport) {
+    if (!mic.isCapturing()) {
       setState((previous) => ({
         ...previous,
-        phase: "error",
-        error: "The call is not connected. Tap Ask to reconnect, or type instead.",
+        phase: previous.connected ? "idle" : previous.phase,
       }));
       return;
     }
-
-    turnStartedAtRef.current = performance.now();
-    latencyMeasuredRef.current = false;
-    setState((previous) => ({ ...previous, phase: "transcribing", streaming: null, error: null }));
-    transport.sendAudio(blob);
-
-    clearTranscribeTimer();
-    transcribeTimerRef.current = window.setTimeout(() => {
-      transcribeTimerRef.current = null;
-      if (!mountedRef.current) return;
-      setState((previous) =>
-        previous.phase === "transcribing"
-          ? {
-              ...previous,
-              phase: "error",
-              error:
-                "Saathi could not transcribe that. Check the backend's STT model, or type your question instead.",
-            }
-          : previous,
-      );
-    }, STT_TIMEOUT_MS);
-  }, [clearTranscribeTimer, recorder]);
+    mic.commit();
+  }, [mic]);
 
   const cancelListening = useCallback((): void => {
-    recorder.cancel();
+    mic.cancel();
+    transportRef.current?.cancelUtterance();
+    capturingRef.current = false;
     setState((previous) => ({
       ...previous,
       phase: previous.connected ? "idle" : previous.phase,
       streaming: null,
     }));
-  }, [recorder]);
+  }, [mic]);
 
   const endCall = useCallback((): void => {
     clearTranscribeTimer();
-    recorder.cancel();
+    pendingIdleRef.current = false;
+    capturingRef.current = false;
+    mic.stop();
     playerRef.current?.clear();
     playerRef.current?.close();
     playerRef.current = null;
@@ -482,31 +602,51 @@ export function useVoiceCall(
       reconnecting: false,
       streaming: null,
     }));
-  }, [clearTranscribeTimer, recorder]);
+  }, [clearTranscribeTimer, mic]);
 
   const reset = useCallback((): void => {
     clearTranscribeTimer();
-    recorder.cancel();
+    pendingIdleRef.current = false;
+    capturingRef.current = false;
+    mic.stop();
     playerRef.current?.clear();
     playerRef.current?.close();
     playerRef.current = null;
     transportRef.current?.close();
     transportRef.current = null;
     setState(INITIAL);
-  }, [clearTranscribeTimer, recorder]);
+  }, [clearTranscribeTimer, mic]);
 
   const dismissEmergency = useCallback((): void => {
     setState((previous) => ({ ...previous, emergency: null }));
   }, []);
 
+  const micMode: MicMode = !state.connected
+    ? "pause"
+    : state.phase === "speaking"
+      ? "barge"
+      : state.phase === "idle" || state.phase === "listening"
+        ? "listen"
+        : "pause";
+
+  useEffect(() => {
+    mic.setMode(micMode);
+  }, [mic, micMode]);
+
   return {
     ...state,
     isActive: ACTIVE_PHASES.has(state.phase),
-    micState: recorder.state,
-    micLevel: recorder.level,
-    micDurationMs: recorder.durationMs,
-    micError: recorder.error,
-    micSupported: recorder.isSupported,
+    micState:
+      mic.state === "active"
+        ? mic.isCapturing()
+          ? "recording"
+          : "idle"
+        : mic.state,
+    micLevel: mic.level,
+    micDurationMs: mic.utteranceMs,
+    micError: mic.error,
+    micSupported: mic.isSupported,
+    capturing: capturingRef.current,
     start,
     sendText,
     startListening,
