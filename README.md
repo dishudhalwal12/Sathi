@@ -221,7 +221,7 @@ curl -s -X POST http://localhost:8000/api/tts \
 | Script | What it does |
 | --- | --- |
 | `./scripts/setup.sh` | Install toolchain + Python/Node deps + models (all local) |
-| `./scripts/up.sh` | One-click Docker demo (`up.ps1` / `up.cmd` on Windows) |
+| `./scripts/up.sh` | One-click Docker demo (`START-WINDOWS.cmd` / `START-MAC.command`) |
 | `./scripts/dev.sh` | Run API + PWA together (`--api-only`, `--web-only`) |
 | `./scripts/check.sh` | Backend lint/compile/tests + web typecheck/build |
 | `./scripts/models.sh` | Download/verify model weights into `.models/` |
@@ -282,9 +282,11 @@ keep the database exactly as it is.
 | Symptom | Fix |
 | --- | --- |
 | "Docker Desktop is not installed" | Install it, open it once, re-run. It needs WSL 2 on Windows (the installer offers it). |
+| First run asks to accept Docker's agreement / Firewall | Accept once — Docker Desktop does that by itself on first launch. |
 | "Docker did not become ready" | Open Docker Desktop manually, wait for **Engine running**, re-run. |
 | "Docker Desktop is in Windows-containers mode" | Tray icon → **Switch to Linux containers**. |
 | Pull fails / corporate proxy | The launcher falls back to a local build automatically; or run `--rebuild`. |
+| Build killed / "out of memory" | Docker Desktop → Settings → Resources → give it at least **4 GB** memory and **20 GB** disk. |
 | Port 3000 or 8000 busy | Nothing to do — the launcher picks the next free port and bakes it into the web image. |
 | Out of disk | `./scripts/clean.sh --docker` then retry. |
 

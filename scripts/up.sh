@@ -43,6 +43,12 @@ for arg in "$@"; do
   esac
 done
 
+# Escape hatch for offline demos / air-gapped laptops, also settable as
+# SAATHI_LOCAL_BUILD=1 in .env for people who only double-click.
+if [ "${SAATHI_LOCAL_BUILD:-0}" = "1" ]; then
+  PULL=0
+fi
+
 # Docker Desktop does not always put its CLI on PATH for Finder/IDE launches.
 for extra in \
   /Applications/Docker.app/Contents/Resources/bin \
@@ -162,6 +168,7 @@ if [ "$PULL" -eq 1 ] && [ "$REBUILD" -eq 0 ]; then
 fi
 
 api_image_present() { docker image inspect "$API_IMAGE" >/dev/null 2>&1; }
+force_api_build=0
 
 if [ "$pull_api" -eq 1 ]; then
   info "pulling the prebuilt API image (fast path — ~2 GB, no local build)"
@@ -173,7 +180,8 @@ if [ "$pull_api" -eq 1 ]; then
     img_arch="$(docker image inspect -f '{{.Architecture}}' "$API_IMAGE" 2>/dev/null || true)"
     if [ -n "$IMAGE_ARCH" ] && [ -n "$img_arch" ] && [ "$img_arch" != "$IMAGE_ARCH" ]; then
       warn "pulled image is $img_arch, this machine is $IMAGE_ARCH — building locally instead"
-      pull_api=0
+      docker rmi -f "$API_IMAGE" >/dev/null 2>&1 || true
+      force_api_build=1
     fi
   fi
 fi
@@ -211,7 +219,7 @@ if [ "$REBUILD" -eq 1 ]; then
     show_logs
     die "the local build failed — the log above says why"
   fi
-elif ! api_image_present; then
+elif [ "$force_api_build" -eq 1 ] || ! api_image_present; then
   info "building the API image locally (first run: pip + ~600 MB of Whisper/Kokoro weights; 10-20 min)"
   if ! docker compose build api; then
     show_logs

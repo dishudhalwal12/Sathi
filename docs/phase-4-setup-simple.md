@@ -14,6 +14,23 @@ public link.
 
 ---
 
+## For Vishi — the one click
+
+1. Install Docker Desktop once (Windows: accept the WSL 2 prompt, restart if asked).
+2. `git pull` this repo, then **double-click `START-WINDOWS.cmd`** in the repo root.
+3. Wait 2–4 minutes on the first run. The browser opens on its own.
+
+No `.env`, no keys, no Python, no Node. The launcher starts Docker Desktop if it is
+asleep, pulls the prebuilt API image (Whisper + Kokoro already inside), builds the web
+image, applies the database schema, waits for `/api/health`, and opens the site. If the
+pull is blocked, it falls back to a local build automatically.
+
+Manual fallback if a double-click does nothing: open PowerShell in the repo and run
+`.\scripts\up.ps1`. The full troubleshooting table is in the main
+[`README.md`](../README.md#one-click-demo-judges-start-here).
+
+---
+
 ## The LLM decision: OpenCode Go is fine for the demo
 
 We can use **OpenCode Go** instead of OpenRouter because you already pay for it. I tested it:

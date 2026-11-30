@@ -60,6 +60,7 @@ jobs:
           # locally through the same command the launcher falls back to.
           platforms: linux/amd64
           push: true
+          load: true
           tags: |
             ${{ env.API_IMAGE }}:latest
             ${{ env.API_IMAGE }}:${{ github.sha }}
@@ -68,3 +69,23 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=saathi-api
           cache-to: type=gha,mode=max,scope=saathi-api
+
+      # Never publish an image that cannot boot. This is the same health check
+      # the one-click launcher waits for on a judge's laptop.
+      - name: Smoke-test the image
+        run: |
+          set -eu
+          docker run -d --name saathi-verify -p 18000:8000 \
+            -e DATABASE_URL='sqlite+aiosqlite:////tmp/verify.db' \
+            -e WARM_MODELS=false \
+            "${{ env.API_IMAGE }}:latest"
+          for _ in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:18000/api/health > /tmp/health.json 2>/dev/null; then
+              cat /tmp/health.json
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "health check never answered; container log:"
+          docker logs saathi-verify
+          exit 1

@@ -28,6 +28,9 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 Set-Location $repo
 
+# Escape hatch for offline demos / air-gapped laptops.
+if ($env:SAATHI_LOCAL_BUILD -eq '1') { $NoPull = $true }
+
 function Info($message) { Write-Host "> $message" -ForegroundColor Magenta }
 function Ok($message) { Write-Host "OK $message" -ForegroundColor Green }
 function Warn($message) { Write-Host "! $message" -ForegroundColor Yellow }
@@ -71,14 +74,14 @@ if (-not $docker) {
 
 # ── 2. Docker engine: start Docker Desktop automatically ───────────────────
 function Test-Engine {
-    & docker info *> $null
+    & docker info 2>$null | Out-Null
     return ($LASTEXITCODE -eq 0)
 }
 
 if ($Down) {
     if (-not (Test-Engine)) { Fail "Docker Desktop is not running — nothing to stop." }
     Info "stopping the Saathi stack"
-    & docker compose down --remove-orphans --timeout 10 *> $null
+    & docker compose down --remove-orphans --timeout 10 2>$null | Out-Null
     Ok "stopped (the database volume is kept; use -Fresh next run to reset it)"
     if ($Pause) { Read-Host "Press Enter to close" }
     exit 0
@@ -107,7 +110,7 @@ if (-not (Test-Engine)) {
     Ok "Docker engine is ready"
 }
 
-& docker compose version *> $null
+& docker compose version 2>$null | Out-Null
 if ($LASTEXITCODE -ne 0) {
     Fail "Docker Compose v2 is missing. It ships with Docker Desktop — update Docker Desktop and retry."
 }
@@ -145,14 +148,14 @@ function Get-FreePort([int]$Preferred, [string]$Label) {
 # Always start from a clean slate: this also removes containers left behind by
 # an older compose file, which would otherwise keep holding :3000/:8000.
 Info "stopping any previous Saathi containers"
-& docker compose down --remove-orphans --timeout 10 *> $null
+& docker compose down --remove-orphans --timeout 10 2>$null | Out-Null
 foreach ($legacy in @('saathi-api', 'saathi-web', 'saathi-db')) {
-    & docker rm -f $legacy *> $null
+    & docker rm -f $legacy 2>$null | Out-Null
 }
 
 if ($Fresh) {
     Info "removing the database volume"
-    & docker compose down -v --remove-orphans *> $null
+    & docker compose down -v --remove-orphans 2>$null | Out-Null
 }
 
 $apiPort = $env:API_PORT
@@ -170,7 +173,7 @@ if (-not $apiImage) { $apiImage = 'ghcr.io/dishudhalwal12/saathi-api:latest' }
 $env:SAATHI_API_IMAGE = $apiImage
 
 function Test-ApiImage {
-    & docker image inspect $apiImage *> $null
+    & docker image inspect $apiImage 2>$null | Out-Null
     return ($LASTEXITCODE -eq 0)
 }
 
@@ -182,6 +185,16 @@ if (-not $NoPull -and -not $Rebuild -and -not $NoBuild) {
         $pulled = $true
     } else {
         Warn "could not pull $apiImage — falling back to a local build"
+    }
+}
+
+# Windows on ARM: the published image is amd64. Drop it and build natively
+# instead of running Whisper/Kokoro under emulation.
+if ($pulled -and $env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
+    $imgArch = (& docker image inspect -f '{{.Architecture}}' $apiImage 2>$null | Select-Object -First 1)
+    if ($imgArch -and $imgArch.Trim() -eq 'amd64') {
+        Warn "pulled image is amd64 on an ARM64 PC — building locally instead"
+        & docker rmi -f $apiImage 2>$null | Out-Null
     }
 }
 
