@@ -125,7 +125,12 @@ export function DoctorWorkspace({
                     onOpenQueue={() => setActiveTab("queue")}
                   />
                 ) : null}
-                {activeTab === "patients" ? <PatientsView doctor={currentDoctor} /> : null}
+                {activeTab === "patients" ? (
+                  <PatientsView
+                    doctor={currentDoctor}
+                    onOpenSettings={() => setActiveTab("settings")}
+                  />
+                ) : null}
                 {activeTab === "qr" ? <QrView doctor={currentDoctor} /> : null}
                 {activeTab === "settings" ? (
                   <SettingsView

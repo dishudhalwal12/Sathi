@@ -22,6 +22,7 @@ import type {
   CheckinStatus,
   CheckinTicket,
   Doctor,
+  DoctorCommandResponse,
   DoctorDashboard,
   HealthResponse,
   LoginInput,
@@ -299,6 +300,26 @@ export function getAppointments(
     `/api/doctors/${encodeURIComponent(doctorId)}/appointments`,
     { signal, query: { date } },
   );
+}
+
+/**
+ * Interpret one dictated sentence from the doctor dashboard.
+ *
+ * The timeout is long on purpose: when the built-in grammar does not cover a
+ * sentence the backend may ask the configured model, and a slow answer must not
+ * look like a broken clinic.
+ */
+export function parseDoctorCommand(
+  doctorId: string,
+  text: string,
+  signal?: AbortSignal,
+): Promise<DoctorCommandResponse> {
+  return request<DoctorCommandResponse>(`/api/doctors/${encodeURIComponent(doctorId)}/command`, {
+    method: "POST",
+    body: { text },
+    signal,
+    timeoutMs: 20_000,
+  });
 }
 
 /* -------------------------------------------------------------------------- */

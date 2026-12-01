@@ -178,6 +178,39 @@ class ClinicLLMService:
             )
         return self._client
 
+    async def complete_text(
+        self,
+        *,
+        system: str,
+        user: str,
+        max_tokens: int = 400,
+        temperature: float = 0.0,
+    ) -> str | None:
+        """One short, tool-free completion.
+
+        Used by the doctor command parser, which needs a single JSON answer rather
+        than a streamed conversation. Returns ``None`` when the provider fails —
+        the caller keeps its deterministic result in that case.
+        """
+        try:
+            response = await self._get_client().chat.completions.create(
+                model=self._settings.resolved_llm_model,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+                temperature=temperature,
+                max_tokens=max_tokens,
+                extra_headers={"x-opencode-session": self._session_id},
+                extra_body=self._settings.llm_extra_body,
+            )
+        except Exception:
+            logger.warning("Clinic LLM completion failed", exc_info=True)
+            return None
+        if not response.choices:
+            return None
+        return (response.choices[0].message.content or "").strip() or None
+
     async def respond(
         self,
         session: AsyncSession,

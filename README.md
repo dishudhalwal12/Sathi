@@ -57,8 +57,29 @@ The demo runs without an LLM key, a model download or a `.env` file. The determi
 | Token queue | Issues unique daily tokens, shows the current token and an estimated wait |
 | Safety | Matches emergency phrases in Hindi, English and Hinglish before the model runs, and handles negation |
 | Doctor dashboard | Live queue, call-next, appointments, patient search, call transcripts, QR poster and settings |
+| Voice commands | The doctor dictates a schedule change or a patient name with Wispr Flow; the API turns the sentence into a confirmable change |
 | Walk-in check-in | QR form, token or slot ticket, and a status page with polling |
 | PWA | Installable shell, offline page and self-hosted fonts |
+
+## Doctor voice commands (Wispr Flow)
+
+The dashboard has no second microphone. Wispr Flow types the doctor's speech into a focused
+text field, and the clinic turns that sentence into a typed change — which is what the
+hackathon is about: dictation as the interface, not as another recording widget.
+
+- **Clinic Settings → Availability.** The doctor says *"I am not available on Sunday and
+  Monday, open 10 to 5"*. The API answers with a preview: the days that go off, the new hours,
+  and a before/after ledger. Nothing is written until **Apply changes**, which sends the same
+  `PATCH /availability` the manual form uses, so the queue, the walk-in QR page and the patient
+  app see it on their next poll.
+- **Patients & Calls.** The doctor says *"Meera Joshi ki history dikhao"*, the name is
+  extracted, the search runs and the record opens with its visits and AI call transcript.
+
+Understanding is deterministic first: a small English/Hinglish/Devanagari grammar covers days,
+ranges, hours and pause/resume with no API key and no network. Only a sentence it cannot parse
+is sent to the configured model, and the model's answer is validated against the same weekday
+vocabulary before it can reach a schedule. `POST /api/doctors/{id}/command` previews; nothing in
+that path writes to the database.
 
 ## How it works
 
@@ -229,6 +250,7 @@ Base URL `http://localhost:8000`. Interactive docs live at `/docs`.
 | `POST` | `/api/doctors/{id}/queue/next` | Call the next token |
 | `GET` | `/api/doctors/{id}/appointments` | Slot grid for one day |
 | `GET` | `/api/doctors/{id}/patients` | Search patients by name, mobile or Saathi ID |
+| `POST` | `/api/doctors/{id}/command` | Interpret one dictated sentence: a schedule preview or a patient lookup |
 | `POST` | `/api/checkin/{doctorId}` | Walk-in check-in |
 | `GET` | `/api/checkin/{doctorId}/status` | Queue status for a ticket |
 | `WS` | `/ws/voice` | Bidirectional voice session |

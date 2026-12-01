@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Check, Save } from "lucide-react";
 
+import { AvailabilityCommand } from "@/components/doctor/AvailabilityCommand";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field, TextInput } from "@/components/ui/Field";
@@ -33,6 +34,21 @@ export function SettingsView({ doctor, busy, onSave }: SettingsViewProps): React
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
+  /**
+   * Sync the form when the stored schedule itself changes — a voice command, a
+   * colleague's edit, a reload — but not on every 5s poll, which would erase
+   * whatever the doctor is typing.
+   */
+  const storedSchedule = [
+    doctor.id,
+    doctor.open_time,
+    doctor.close_time,
+    doctor.booking_mode,
+    doctor.consultation_fee,
+    doctor.avg_consult_minutes,
+    doctor.working_days.join(","),
+  ].join("|");
+
   useEffect(() => {
     setOpenTime(doctor.open_time);
     setCloseTime(doctor.close_time);
@@ -41,9 +57,8 @@ export function SettingsView({ doctor, busy, onSave }: SettingsViewProps): React
     setMode(doctor.booking_mode);
     setDays(doctor.working_days);
     setSaved(false);
-    // Initialize per clinic, not on every 5s dashboard poll — otherwise the
-    // form would erase whatever the doctor is typing.
-  }, [doctor.id]);
+    // Intentionally keyed on the stored values, not the object identity.
+  }, [storedSchedule]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleDay = (day: string): void => {
     setDays((previous) =>
@@ -88,6 +103,8 @@ export function SettingsView({ doctor, busy, onSave }: SettingsViewProps): React
 
   return (
     <div className="space-y-4">
+      <AvailabilityCommand doctor={doctor} busy={busy} onSave={onSave} />
+
       <Card className="p-5 sm:p-6">
         <p className="micro-text text-ink-muted">Clinic settings</p>
         <h2 className="mt-2 text-xl font-semibold tracking-tight text-ink">

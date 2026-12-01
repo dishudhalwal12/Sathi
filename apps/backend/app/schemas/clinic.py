@@ -268,6 +268,46 @@ class AvailabilityPatch(BaseModel):
         return to_hhmm(parse_hhmm(value))
 
 
+class CommandRequest(BaseModel):
+    """One dictated sentence from the doctor dashboard (Wispr Flow types it in)."""
+
+    text: str = Field(min_length=1, max_length=500)
+
+    @field_validator("text")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Type or dictate a command first")
+        return value
+
+
+class CommandChange(BaseModel):
+    """A single before/after line the doctor confirms."""
+
+    field: str
+    label: str
+    before: str
+    after: str
+
+
+class DoctorCommandResponse(BaseModel):
+    """The parsed command. An availability change is a preview, never a write.
+
+    ``patch`` is exactly the body of ``PATCH /doctors/{id}/availability``, so the
+    dashboard applies a confirmed command through the endpoint that already exists.
+    """
+
+    intent: Literal["availability", "patient_search", "unknown"]
+    message: str
+    #: Ready to POST straight to ``PATCH /doctors/{id}/availability``; only the
+    #: fields that change appear, so an empty diff is an empty object.
+    patch: dict[str, Any] | None = None
+    changes: list[CommandChange] = Field(default_factory=list)
+    patient_query: str | None = None
+    used_llm: bool = False
+
+
 class DoctorKpis(BaseModel):
     total_visits: int = 0
     currently_serving_token: int = 0

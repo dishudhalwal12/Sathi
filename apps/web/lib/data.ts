@@ -17,6 +17,7 @@ import type {
   CheckinStatus,
   CheckinTicket,
   Doctor,
+  DoctorCommandResponse,
   DoctorDashboard,
   LoginInput,
   OnboardDoctorInput,
@@ -98,6 +99,16 @@ export function searchDoctorPatients(
   return isMockMode()
     ? Promise.resolve(mock.mockSearchDoctorPatients(doctorId, query))
     : api.searchDoctorPatients(doctorId, query);
+}
+
+/** Dictated sentence in, typed command out (the Wispr Flow path). */
+export function parseDoctorCommand(
+  doctorId: string,
+  text: string,
+): Promise<DoctorCommandResponse> {
+  return isMockMode()
+    ? Promise.resolve(mock.mockParseDoctorCommand(doctorId, text))
+    : api.parseDoctorCommand(doctorId, text);
 }
 
 

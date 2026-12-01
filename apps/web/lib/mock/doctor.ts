@@ -23,6 +23,7 @@ import type {
   CheckinStatus,
   CheckinTicket,
   Doctor,
+  DoctorCommandResponse,
   DoctorDashboard,
   DoctorKpis,
   OnboardDoctorInput,
@@ -598,6 +599,312 @@ export function mockSearchDoctorPatients(
   });
 
   return { results: results.slice(0, 50) };
+}
+
+
+/* -------------------------------------------------------------------------- */
+/*  Dictated commands (offline mirror of app/services/doctor_commands.py)      */
+/* -------------------------------------------------------------------------- */
+
+const DAY_ORDER: readonly string[] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+const WEEKDAY_LABEL: Record<string, string> = {
+  Mon: "Monday",
+  Tue: "Tuesday",
+  Wed: "Wednesday",
+  Thu: "Thursday",
+  Fri: "Friday",
+  Sat: "Saturday",
+  Sun: "Sunday",
+};
+
+const DAY_WORDS: Record<string, string> = {
+  monday: "Mon",
+  mon: "Mon",
+  somvar: "Mon",
+  सोमवार: "Mon",
+  tuesday: "Tue",
+  tue: "Tue",
+  tues: "Tue",
+  mangalvar: "Tue",
+  मंगलवार: "Tue",
+  wednesday: "Wed",
+  wed: "Wed",
+  budhvar: "Wed",
+  बुधवार: "Wed",
+  thursday: "Thu",
+  thu: "Thu",
+  thur: "Thu",
+  thurs: "Thu",
+  guruvar: "Thu",
+  गुरुवार: "Thu",
+  friday: "Fri",
+  fri: "Fri",
+  shukravar: "Fri",
+  शुक्रवार: "Fri",
+  saturday: "Sat",
+  sat: "Sat",
+  shanivar: "Sat",
+  शनिवार: "Sat",
+  sunday: "Sun",
+  sun: "Sun",
+  ravivar: "Sun",
+  रविवार: "Sun",
+};
+
+const DAY_PATTERN = new RegExp(
+  `(^|[^\\p{L}])(${Object.keys(DAY_WORDS)
+    .sort((left, right) => right.length - left.length)
+    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|")})(?![\\p{L}])`,
+  "giu",
+);
+
+const COMMAND_NEGATION =
+  /\b(not|never|no|can'?t|cannot|won'?t|don'?t|unavailable|off|closed?|shut|holiday|leave|chhutti|chutti|band|nahi|nahin)\b|छुट्टी|बंद|नहीं/i;
+const COMMAND_POSITIVE =
+  /\b(available|open|working|work|come|free|yes|haan|chalu|shuru|start|resume)\b|उपलब्ध|खुला|चालू/i;
+const COMMAND_PAUSE = /\b(pause|paused|stop|hold|closed?|shut|band)\b|बंद/i;
+const COMMAND_RESUME = /\b(resume|restart|reopen|start|accept|open|back|chalu|shuru)\b|चालू|शुरू/i;
+const COMMAND_HOURS = new RegExp(
+  "(?<![\\d:])(\\d{1,2})(?::(\\d{2}))?\\s*(?:am|pm|a\\.m\\.?|p\\.m\\.?|o'?clock|baje|बजे)?" +
+    "\\s*(?:to|till|until|through|se|tak|-|–|—|से|तक)\\s*" +
+    "(?<![\\d:])(\\d{1,2})(?::(\\d{2}))?\\s*(?:am|pm|a\\.m\\.?|p\\.m\\.?|o'?clock|baje|बजे)?",
+  "iu",
+);
+const COMMAND_RANGE_CONNECTOR =
+  /^\s*(?:to|till|until|through|se|tak|-|–|—|से|तक)\s*$/i;
+const COMMAND_SEARCH_TRIGGER =
+  /\b(find|search|show|history|record|records|details|look\s*up|pull\s*up|patient|patients|dikhao|dhundo|khojo)\b|दिखाओ|खोजो|रिकॉर्ड/i;
+const COMMAND_SEARCH_WORDS =
+  /\b(find|search|look|up|show|open|patient|patients|history|record|records|details|file|profile|dikhao|dikha|dhundo|khojo|batao|ka|ki|ke|of|for|me|the|a|an|please|plz|ji|jee|sahab|sir|madam)\b|दिखाओ|खोजो|रिकॉर्ड|इतिहास|बताओ/gi;
+
+function commandClock(hour: string, minute: string | undefined, marker?: string): string {
+  let value = Number(hour);
+  const minutes = minute ? Number(minute) : 0;
+  const explicit = /^[ap]/i.test(marker ?? "");
+  if (/^p/i.test(marker ?? "") && value < 12) value += 12;
+  else if (/^a/i.test(marker ?? "") && value === 12) value = 0;
+  else if (!explicit && value >= 1 && value <= 7) value += 12;
+  return `${String(value === 24 ? 0 : value).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+function commandDays(text: string): string[] {
+  const hits: Array<{ day: string; start: number; end: number }> = [];
+  DAY_PATTERN.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = DAY_PATTERN.exec(text)) !== null) {
+    const prefix = match[1] ?? "";
+    const word = (match[2] ?? "").toLowerCase();
+    const start = match.index + prefix.length;
+    const day = DAY_WORDS[word];
+    if (day) hits.push({ day, start, end: start + word.length });
+  }
+
+  const days = new Set<string>();
+  for (let index = 0; index < hits.length; index += 1) {
+    const current = hits[index]!;
+    days.add(current.day);
+    const next = hits[index + 1];
+    if (!next) continue;
+    const between = text.slice(current.end, next.start);
+    if (!COMMAND_RANGE_CONNECTOR.test(between)) continue;
+    const from = DAY_ORDER.indexOf(current.day);
+    const to = DAY_ORDER.indexOf(next.day);
+    if (from < to) for (let step = from; step <= to; step += 1) days.add(DAY_ORDER[step]!);
+    index += 1;
+  }
+  return DAY_ORDER.filter((day) => days.has(day));
+}
+
+function humanDays(days: readonly string[]): string {
+  const ordered = DAY_ORDER.filter((day) => days.includes(day));
+  if (ordered.length === 0) return "no days";
+  if (ordered.length === 7) return "all seven days";
+  if (ordered.length === 1) return WEEKDAY_LABEL[ordered[0]!]!;
+  const last = ordered[ordered.length - 1]!;
+  return `${ordered
+    .slice(0, -1)
+    .map((day) => WEEKDAY_LABEL[day])
+    .join(", ")} and ${WEEKDAY_LABEL[last]}`;
+}
+
+/**
+ * Offline command parser for `?mock=1` demos. It covers the same core grammar as
+ * the server (days, ranges, hours, pause/resume, patient names); the server stays
+ * authoritative because it also validates a model's answer.
+ */
+export function mockParseDoctorCommand(doctorId: string, text: string): DoctorCommandResponse {
+  const state = ensureClinic(doctorId);
+  const doctor = state.doctor;
+  const raw = text.toLowerCase().replace(/\s+/g, " ").trim();
+  const clauses = raw
+    .split(/\s*(?:,|;|\.|!|\?|\band\b|\baur\b|\bbut\b|\blekin\b|\bplus\b|\balso\b)\s*/)
+    .filter(Boolean);
+
+  const offDays: string[] = [];
+  const onDays: string[] = [];
+  let onlyDays = false;
+  let pausing = false;
+  let resuming = false;
+  let hours: string[] | null = null;
+  /** Clause polarity carries forward: "Sunday off and Monday" keeps Monday off. */
+  let sign: "off" | "on" | null = null;
+
+  for (const clause of clauses) {
+    const negated = COMMAND_NEGATION.test(clause);
+    const range = negated ? null : COMMAND_HOURS.exec(clause);
+    const positive = !negated && (COMMAND_POSITIVE.test(clause) || range !== null);
+    if (negated) sign = "off";
+    else if (positive) sign = "on";
+
+    const clauseDays = commandDays(clause);
+    if (clauseDays.length > 0) {
+      if (/\bonly\b|sirf|सिर्फ/.test(clause)) onlyDays = true;
+      if (sign === "off") offDays.push(...clauseDays);
+      else if (sign === "on") onDays.push(...clauseDays);
+      continue;
+    }
+    if (range) {
+      hours = range;
+      continue;
+    }
+    if (COMMAND_PAUSE.test(clause) || negated) {
+      pausing = true;
+    } else if (COMMAND_RESUME.test(clause)) {
+      resuming = true;
+    }
+  }
+
+  const current = DAY_ORDER.filter((day) => doctor.working_days.includes(day));
+  const off = DAY_ORDER.filter((day) => offDays.includes(day));
+  const on = DAY_ORDER.filter((day) => onDays.includes(day));
+  let proposed: string[] | null = null;
+  if (off.length > 0 && on.length === 0) {
+    proposed = current.filter((day) => !off.includes(day));
+  } else if (on.length > 0 && off.length === 0) {
+    proposed = onlyDays ? on : DAY_ORDER.filter((day) => current.includes(day) || on.includes(day));
+  } else if (on.length > 0 && off.length > 0) {
+    proposed = DAY_ORDER.filter(
+      (day) => (current.includes(day) || on.includes(day)) && !off.includes(day),
+    );
+  }
+
+  const patch: AvailabilityPatch = {};
+  const changes: DoctorCommandResponse["changes"] = [];
+  const sentences: string[] = [];
+
+  if (proposed) {
+    if (proposed.length === 0) {
+      return {
+        intent: "availability",
+        message: "A clinic needs at least one open day, so nothing changed.",
+        patch: null,
+        changes: [],
+        patient_query: null,
+        used_llm: false,
+      };
+    }
+    if (proposed.join() !== current.join()) {
+      patch.working_days = proposed;
+      changes.push({
+        field: "working_days",
+        label: "Working days",
+        before: current.join(", ") || "none",
+        after: proposed.join(", "),
+      });
+      const removed = current.filter((day) => !proposed.includes(day));
+      const added = proposed.filter((day) => !current.includes(day));
+      if (removed.length) sentences.push(`${humanDays(removed)} off`);
+      if (added.length) sentences.push(`${humanDays(added)} back on`);
+    }
+  }
+
+  if (hours) {
+    const opening = commandClock(hours[1] ?? "", hours[2]);
+    const closing = commandClock(hours[3] ?? "", hours[4]);
+    if (closing <= opening) {
+      return {
+        intent: "availability",
+        message: `I read that as ${opening} to ${closing}, and closing has to come after opening. Nothing changed.`,
+        patch: null,
+        changes: [],
+        patient_query: null,
+        used_llm: false,
+      };
+    }
+    if (opening !== doctor.open_time) patch.open_time = opening;
+    if (closing !== doctor.close_time) patch.close_time = closing;
+    if (patch.open_time || patch.close_time) {
+      changes.push({
+        field: "hours",
+        label: "Clinic hours",
+        before: `${doctor.open_time} to ${doctor.close_time}`,
+        after: `${opening} to ${closing}`,
+      });
+      sentences.push(`hours ${opening} to ${closing}`);
+    }
+  }
+
+  if (off.length === 0 && on.length === 0 && !hours && (pausing || resuming)) {
+    const accepting = resuming && !pausing;
+    if (accepting !== doctor.is_accepting_bookings) {
+      patch.is_accepting_bookings = accepting;
+      changes.push({
+        field: "is_accepting_bookings",
+        label: "New bookings",
+        before: doctor.is_accepting_bookings ? "accepting" : "paused",
+        after: accepting ? "accepting" : "paused",
+      });
+      sentences.push(accepting ? "new bookings open again" : "new bookings paused");
+    }
+  }
+
+  if (changes.length > 0) {
+    return {
+      intent: "availability",
+      message: `Got it: ${sentences.join(", ")}.`,
+      patch,
+      changes,
+      patient_query: null,
+      used_llm: false,
+    };
+  }
+
+  if (proposed || hours || pausing || resuming) {
+    return {
+      intent: "availability",
+      message: "That already matches your schedule, so nothing needs to change.",
+      patch: null,
+      changes: [],
+      patient_query: null,
+      used_llm: false,
+    };
+  }
+
+  if (COMMAND_SEARCH_TRIGGER.test(text)) {
+    const query = text.replace(COMMAND_SEARCH_WORDS, " ").replace(/\s+/g, " ").trim();
+    return {
+      intent: "patient_search",
+      message: query
+        ? `Looking for "${query}" in your patient records.`
+        : "I can look that up — say the patient's name, mobile number or SAATHI ID.",
+      patch: null,
+      changes: [],
+      patient_query: query,
+      used_llm: false,
+    };
+  }
+
+  return {
+    intent: "unknown",
+    message:
+      "I didn't catch a schedule change or a patient name. Try 'not available on Sunday and Monday', 'open 10 to 5', or 'find Meera Joshi'.",
+    patch: null,
+    changes: [],
+    patient_query: null,
+    used_llm: false,
+  };
 }
 
 

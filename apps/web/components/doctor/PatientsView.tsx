@@ -1,17 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ChevronDown, Search, UserRound, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, Search, Settings2, Sparkles, UserRound, X } from "lucide-react";
 
+import { CommandField } from "@/components/doctor/CommandField";
 import {
   EmergencyPill,
   SourcePill,
   StatusPill,
 } from "@/components/doctor/DoctorPills";
+import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Spinner } from "@/components/ui/Spinner";
-import { searchDoctorPatients } from "@/lib/data";
-import type { Doctor, PatientSearchResponse } from "@/lib/types";
+import { parseDoctorCommand, searchDoctorPatients } from "@/lib/data";
+import type { Doctor, DoctorCommandResponse, PatientSearchResponse } from "@/lib/types";
 import {
   cn,
   formatBookingDate,
@@ -20,17 +22,70 @@ import {
   initials,
 } from "@/lib/utils";
 
+const COMMAND_EXAMPLES = [
+  "Find Meera Joshi",
+  "Aarav Gupta ka record dikhao",
+  "Imran Sheikh ki history",
+] as const;
+
 export interface PatientsViewProps {
   doctor: Doctor;
+  /** Lets a schedule command handed in here continue on the settings tab. */
+  onOpenSettings?: () => void;
 }
 
-export function PatientsView({ doctor }: PatientsViewProps): React.JSX.Element {
+function CommandNotice({
+  result,
+  onOpenSettings,
+  onDismiss,
+}: {
+  result: DoctorCommandResponse;
+  onOpenSettings?: () => void;
+  onDismiss: () => void;
+}): React.JSX.Element {
+  const schedule = result.intent === "availability";
+  return (
+    <div
+      role="status"
+      className={cn(
+        "mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl px-3.5 py-2.5 text-[12px]",
+        schedule ? "bg-surface text-ink-secondary" : "bg-live-soft text-live",
+      )}
+    >
+      {schedule ? (
+        <Settings2 className="size-3.5 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+      ) : (
+        <Sparkles className="size-3.5 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+      )}
+      <span className="min-w-0 flex-1">{result.message}</span>
+      {schedule && onOpenSettings ? (
+        <Button variant="ghost" size="sm" onClick={onOpenSettings}>
+          Open availability
+        </Button>
+      ) : null}
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Dismiss"
+        className="rounded-full p-1 text-ink-faint transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+      >
+        <X className="size-3" strokeWidth={1.8} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+export function PatientsView({ doctor, onOpenSettings }: PatientsViewProps): React.JSX.Element {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [results, setResults] = useState<PatientSearchResponse["results"]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [command, setCommand] = useState("");
+  const [commandBusy, setCommandBusy] = useState(false);
+  const [commandResult, setCommandResult] = useState<DoctorCommandResponse | null>(null);
+  const expandNextResult = useRef(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(query.trim()), 250);
@@ -58,6 +113,41 @@ export function PatientsView({ doctor }: PatientsViewProps): React.JSX.Element {
     };
   }, [doctor.id, debounced]);
 
+  // A spoken "find Meera" should land on the record, not just filter the list.
+  useEffect(() => {
+    if (!expandNextResult.current) return;
+    expandNextResult.current = false;
+    if (results.length > 0) setExpanded(results[0]?.patient.id ?? null);
+  }, [results]);
+
+  const runCommand = async (): Promise<void> => {
+    const sentence = command.trim();
+    if (!sentence || commandBusy) return;
+    setCommandBusy(true);
+    try {
+      const parsed = await parseDoctorCommand(doctor.id, sentence);
+      setCommandResult(parsed);
+      if (parsed.intent === "patient_search" && parsed.patient_query) {
+        const next = parsed.patient_query;
+        setQuery(next);
+        setDebounced(next.trim());
+        expandNextResult.current = true;
+        setCommand("");
+      }
+    } catch (caught) {
+      setCommandResult({
+        intent: "unknown",
+        message: caught instanceof Error ? caught.message : "Could not read that command.",
+        patch: null,
+        changes: [],
+        patient_query: null,
+        used_llm: false,
+      });
+    } finally {
+      setCommandBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <Card className="p-5 sm:p-6">
@@ -66,7 +156,8 @@ export function PatientsView({ doctor }: PatientsViewProps): React.JSX.Element {
             <p className="micro-text text-ink-muted">Patients &amp; calls</p>
             <h2 className="mt-2 text-xl font-semibold tracking-tight text-ink">Patient records</h2>
             <p className="mt-1 text-[12px] text-ink-muted">
-              Search by name, mobile or SAATHI ID. Open a record to read the AI call transcript.
+              Ask for a patient by voice, or search by name, mobile or SAATHI ID. Open a record to
+              read the AI call transcript.
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-2.5 py-1 text-[11px] text-ink-muted">
@@ -75,7 +166,33 @@ export function PatientsView({ doctor }: PatientsViewProps): React.JSX.Element {
           </span>
         </div>
 
-        <div className="relative mt-4">
+        <CommandField
+          className="mt-4"
+          label="Find a patient by voice"
+          placeholder="“Find Meera Joshi” or “Aarav ka record dikhao”"
+          examples={COMMAND_EXAMPLES}
+          action="Search"
+          value={command}
+          onChange={setCommand}
+          onSubmit={() => void runCommand()}
+          busy={commandBusy}
+        />
+
+        {commandResult ? (
+          <CommandNotice
+            result={commandResult}
+            onOpenSettings={onOpenSettings}
+            onDismiss={() => setCommandResult(null)}
+          />
+        ) : null}
+
+        <div className="mt-4 flex items-center gap-3">
+          <span className="h-px flex-1 bg-line" />
+          <span className="micro-text text-ink-faint">or search by hand</span>
+          <span className="h-px flex-1 bg-line" />
+        </div>
+
+        <div className="relative mt-3">
           <Search
             className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-faint"
             strokeWidth={1.6}

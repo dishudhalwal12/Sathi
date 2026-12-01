@@ -221,6 +221,35 @@ export interface PatientSearchResponse {
 }
 
 /* -------------------------------------------------------------------------- */
+/*  Doctor commands (Wispr Flow dictation)                                     */
+/* -------------------------------------------------------------------------- */
+
+export type CommandIntent = "availability" | "patient_search" | "unknown";
+
+/** One before/after line shown in the confirmation panel. */
+export interface CommandChange {
+  field: string;
+  label: string;
+  before: string;
+  after: string;
+}
+
+/**
+ * What `POST /api/doctors/{id}/command` answers for one dictated sentence.
+ *
+ * `patch` is a preview, never a write: it is the exact body of the availability
+ * PATCH the doctor confirms. It is null when the sentence would change nothing.
+ */
+export interface DoctorCommandResponse {
+  intent: CommandIntent;
+  message: string;
+  patch: AvailabilityPatch | null;
+  changes: CommandChange[];
+  patient_query: string | null;
+  used_llm: boolean;
+}
+
+/* -------------------------------------------------------------------------- */
 /*  Walk-in check-in API                                                      */
 /* -------------------------------------------------------------------------- */
 

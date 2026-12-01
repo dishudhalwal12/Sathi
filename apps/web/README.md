@@ -60,6 +60,12 @@ Settings. Search `Sunita` in Patients & Calls to see the emergency badge and 108
 The QR tab prints a real poster; scanning it opens the walk-in check-in page. A new walk-in
 appears in the doctor queue on its next 5s poll.
 
+**Voice commands (Wispr Flow).** Two fields are built for dictation: *Availability* on Clinic
+Settings ("not available on Sunday and Monday, open 10 to 5" → a preview you confirm) and
+*Find a patient by voice* on Patients & Calls ("Meera Joshi ki history dikhao" → the record
+opens). Focus the field, hold the Wispr Flow shortcut, speak, press Enter. Both go through
+`POST /api/doctors/{id}/command`; the availability preview only writes after **Apply changes**.
+
 ## Try the demo (no backend)
 
 1. Open `/patient` and tap the **Ask** orb.
@@ -89,7 +95,7 @@ app/page.tsx                  patient route (state only, no fetch logic)
 components/patient/*          header, orb, auth modal, transcript, text bar, emergency
 components/shared/BookingCard.tsx
 components/ui/*               design-system primitives
-components/doctor/*           entry, sidebar, topbar, KPI rail, queue, appointments, patients, QR, settings
+components/doctor/*           entry, sidebar, topbar, KPI rail, queue, appointments, patients, QR, settings, voice commands
 hooks/useVoiceCall.ts         call lifecycle → mic, audio, turns, latency, reconnect state
 hooks/useVoiceHealth.ts       /api/health STT/TTS readiness → degraded UI
 hooks/useDoctorSession.ts     persisted demo doctor session

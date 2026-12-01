@@ -13,7 +13,9 @@ from app.schemas.clinic import (
     AppointmentSlot,
     AppointmentsResponse,
     AvailabilityPatch,
+    CommandRequest,
     DemoLoginRequest,
+    DoctorCommandResponse,
     DoctorDashboard,
     DoctorKpis,
     DoctorOut,
@@ -25,7 +27,7 @@ from app.schemas.clinic import (
     to_booking,
     to_doctor,
 )
-from app.services import clinic
+from app.services import clinic, doctor_commands
 
 router = APIRouter(prefix="/doctors", tags=["doctors"])
 
@@ -118,6 +120,27 @@ async def availability(
     doctor = await clinic.get_doctor(session, doctor_id)
     doctor = await clinic.update_availability(session, doctor, payload)
     return to_doctor(doctor)
+
+
+@router.post(
+    "/{doctor_id}/command",
+    response_model=DoctorCommandResponse,
+    summary="Interpret a dictated clinic command (Wispr Flow or typed)",
+    description=(
+        "Turns one sentence from the doctor into a typed change: a schedule patch "
+        "to preview and confirm, or a patient name to search. Nothing is written "
+        "here — a confirmed availability patch goes through PATCH /availability."
+    ),
+)
+async def command(
+    doctor_id: str,
+    payload: CommandRequest,
+    session: DatabaseSessionDep,
+    settings: SettingsDep,
+) -> DoctorCommandResponse:
+    doctor = await clinic.get_doctor(session, doctor_id)
+    result = await doctor_commands.interpret(payload.text, doctor, settings)
+    return DoctorCommandResponse(**result.as_payload())
 
 
 @router.post(
